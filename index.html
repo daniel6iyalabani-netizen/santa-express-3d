@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Santa Express 3D: Save Christmas</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#050a18;color:#fff;font-family:system-ui,sans-serif}
+body{display:flex;align-items:center;justify-content:center}
+#wrap{position:relative;width:min(100vw,177.78vh);height:min(100vh,56.25vw)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#hud{cursor:crosshair}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;text-align:center;background:#050a18d9;overflow:auto;z-index:3;padding:8px;box-sizing:border-box}
+#menu.title{background:linear-gradient(90deg,#050a18ee,#050a1899 40%,#0000 65%);align-items:flex-start;padding-left:4%}
+#menu.title>*{max-width:42%;text-align:left}
+#menu.hide{display:none}
+#menu:not(.hide):not(.finale) ~ * , #wrap:has(#menu:not(.hide)) #touch{visibility:hidden}
+@media (max-height:520px){#menu.title>*{max-width:50%}#menu.title h1{font-size:24px}#menu.title p{font-size:10px;margin:2px;line-height:1.25}#menu.title button{font-size:11px;padding:.35em .8em;margin:2px}}
+#menu.finale{background:none;justify-content:flex-end;pointer-events:none}#menu.finale button{pointer-events:auto}
+#fs{position:absolute;right:6px;top:90px;z-index:4;padding:4px 9px;background:#13264d99}
+h1{margin:0 0 6px;font-size:clamp(22px,4.6vw,60px);line-height:1;color:#fff;text-shadow:0 0 18px #ff3b4d,0 4px 0 #8d101d}
+h1 small{display:block;font-size:.5em;color:#ffd35a;text-shadow:0 3px 0 #6b4a00}
+h2{margin:4px;color:#ffd35a}
+p,td,th{font-size:clamp(11px,1.5vw,16px);line-height:1.4;margin:5px;max-width:720px}
+table{max-width:760px;text-align:left}th{color:#ffd35a;vertical-align:top;padding-right:10px}
+button{font:bold clamp(12px,1.4vw,17px) system-ui;border:2px solid #ffffff40;border-radius:10px;padding:.6em 1.2em;margin:3px;background:#c4222f;color:#fff;cursor:pointer;flex:none}
+button.alt{background:#1d5c40}button.wide{width:min(94%,640px);background:#1a2c55;padding:.35em .8em}
+button span{display:block;font-weight:400;font-size:.82em;opacity:.85}button.off{opacity:.45}
+#touch{display:none;position:absolute;inset:auto 0 0 0;z-index:2;justify-content:center;flex-wrap:wrap;pointer-events:none}
+.touchy #touch{display:flex}#touch button{pointer-events:auto;background:#13264dcc;padding:12px 10px;touch-action:none;user-select:none;-webkit-user-select:none}
+#toasts{position:absolute;left:10px;bottom:12px;z-index:5;pointer-events:none;max-width:34%}#toasts div{background:#8a5a08ee;border:2px solid #ffd35a;border-radius:9px;padding:.4em .7em;margin-top:5px;font:bold clamp(10px,1.25vw,15px) system-ui}
+#menu.title .grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;max-width:46%;width:46%}#menu.title .grid button{margin:0;text-align:center;font-size:clamp(11px,1.15vw,15px);padding:.55em .5em}#menu.title .grid .big{grid-column:1/-1}
+.row{display:flex;flex-wrap:wrap;justify-content:center}input,textarea{font:16px system-ui;border-radius:8px;border:2px solid #ffd35a;padding:6px;width:min(90%,420px);background:#0b1734;color:#fff;flex:none}progress{width:150px;accent-color:#ffd35a}
+@media (max-height:520px){#menu.title .grid{grid-template-columns:1fr 1fr 1fr;width:62%;max-width:62%;gap:2px}#menu.title .grid button{font-size:9px;padding:.3em}#menu.title h1{font-size:20px}}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="1280" height="720"></canvas><canvas id="hud" width="1280" height="720"></canvas>
+<div id="touch"><button data-k="tLeft">◀</button><button data-k="tRight">▶</button><button data-k="tBrake">▼</button><button data-k="tGas">▲</button><button data-k="tBoost">⚡</button><button data-k="drop">🎁</button><button data-k="tFire">❄️</button><button data-k="tFix">🔧</button><button data-k="up">⬆</button><button data-k="map">🗺️</button><button data-k="pause">⏸</button></div>
+<button id="fs" title="Full screen" onclick="(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen());this.blur()">⛶</button><div id="menu"></div><div id="toasts"></div></div>
+<script>
+/* ---------- tiny WebGL engine ---------- */
+const cv=document.getElementById('c'),gl=cv.getContext('webgl',{antialias:true});
+const hud=document.getElementById('hud'),g=hud.getContext('2d');
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(s);return s}
+const prog=gl.createProgram();
+gl.attachShader(prog,shader(gl.VERTEX_SHADER,`
+attribute vec3 aP,aN,aC;attribute float aE;
+uniform mat4 uVP,uM;uniform vec3 uC;uniform float uE,uT;
+varying vec3 vC,vN,vW;varying float vE;
+void main(){vec4 w=uM*vec4(aP,1.);vW=w.xyz;vN=mat3(uM)*aN;vC=aC*uC;
+float e=max(aE,uE);if(e>1.5)e=.45+.65*step(0.,sin(uT*3.+floor(w.x*.7)*2.1+floor(w.z*.7)*1.3+floor(w.y)));vE=e;
+gl_Position=uVP*w;}`));
+gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`
+
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec3 vC,vN,vW;varying float vE;
+uniform vec3 uSun,uSunC,uAmb,uFog,uCam,uHead;uniform float uFogD,uA;uniform vec3 uFlashP,uFlashC;
+void main(){float d=max(dot(normalize(vN),uSun),0.);
+vec3 l=uAmb+uSunC*d;float h=max(0.,1.-distance(vW,uHead)/38.);l+=vec3(1.,.8,.45)*h*h*.6;
+vec3 nn=normalize(vN),V=normalize(uCam-vW);l*=.9+.1*nn.y;float rim=pow(1.-abs(dot(nn,V)),3.);l+=vec3(.12,.2,.38)*rim*(1.-nn.y*nn.y);
+float fl=max(0.,1.-distance(vW,uFlashP)/55.);l+=uFlashC*fl*fl*(.35+.65*max(dot(nn,normalize(uFlashP-vW)),0.));
+vec3 c=mix(vC*l,vC*1.18,clamp(vE,0.,1.));
+float glint=step(.996,fract(sin(dot(floor(vW.xz*1.7),vec2(12.99,78.23)))*43758.5));c+=glint*step(.95,nn.y)*step(.7,vC.b)*(1.-clamp(vE,0.,1.))*.22;
+float f=1.-exp(-pow(distance(vW,uCam)*uFogD,2.));f*=1.-.5*clamp(vE,0.,1.);
+gl_FragColor=vec4(mix(c,uFog,f),uA);}`));
+gl.linkProgram(prog);gl.useProgram(prog);
+const A={},U={};
+for(const n of ['aP','aN','aC','aE'])A[n]=gl.getAttribLocation(prog,n);
+for(const n of ['uVP','uM','uC','uE','uT','uSun','uSunC','uAmb','uFog','uCam','uHead','uFogD','uA','uFlashP','uFlashC'])U[n]=gl.getUniformLocation(prog,n);
+for(const k in A)gl.enableVertexAttribArray(A[k]);
+
+/* matrices (column major) */
+function mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o}
+function trs(x,y,z,sx=1,sy=1,sz=1,ry=0,rx=0,rz=0){
+ const a=Math.cos(rx),b=Math.sin(rx),c=Math.cos(ry),d=Math.sin(ry),e=Math.cos(rz),f=Math.sin(rz);
+ return new Float32Array([(c*e+d*b*f)*sx,a*f*sx,(-d*e+c*b*f)*sx,0,(-c*f+d*b*e)*sy,a*e*sy,(d*f+c*b*e)*sy,0,d*a*sz,-b*sz,c*a*sz,0,x,y,z,1])}
+const IDENT=trs(0,0,0);
+
+/* primitive triangle lists, all unit sized and centred */
+function tris(list){const out=[];for(const [a,b,c] of list){const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+ let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];const L=Math.hypot(...n)||1;n=n.map(q=>q/L);
+ const m=[(a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3,(a[2]+b[2]+c[2])/3];if(n[0]*m[0]+n[1]*m[1]+n[2]*m[2]<0)n=n.map(q=>-q);
+ for(const p of [a,b,c])out.push([p,n])}return out}
+const quad=(a,b,c,d)=>[[a,b,c],[a,c,d]];
+function boxShape(){const P=(x,y,z)=>[x*.5,y*.5,z*.5];return tris([...quad(P(-1,-1,1),P(1,-1,1),P(1,1,1),P(-1,1,1)),...quad(P(-1,-1,-1),P(1,-1,-1),P(1,1,-1),P(-1,1,-1)),
+ ...quad(P(1,-1,-1),P(1,-1,1),P(1,1,1),P(1,1,-1)),...quad(P(-1,-1,-1),P(-1,-1,1),P(-1,1,1),P(-1,1,-1)),...quad(P(-1,1,-1),P(1,1,-1),P(1,1,1),P(-1,1,1)),...quad(P(-1,-1,-1),P(1,-1,-1),P(1,-1,1),P(-1,-1,1))])}
+function coneShape(n,top){const L=[];for(let i=0;i<n;i++){const a=i/n*6.2832,b=(i+1)/n*6.2832,p=[Math.cos(a)*.5,-.5,Math.sin(a)*.5],q=[Math.cos(b)*.5,-.5,Math.sin(b)*.5];
+ const P=[p[0]*top,.5,p[2]*top],Q=[q[0]*top,.5,q[2]*top];L.push([p,q,Q],[p,[0,-.5,0],q]);if(top)L.push([p,Q,P],[P,Q,[0,.5,0]])}return tris(L)}
+function sphereShape(n,m){const L=[],P=(i,j)=>{const a=i/n*6.2832,b=j/m*3.1416;return[Math.sin(b)*Math.cos(a)*.5,Math.cos(b)*.5,Math.sin(b)*Math.sin(a)*.5]};
+ for(let i=0;i<n;i++)for(let j=0;j<m;j++){if(j)L.push([P(i,j),P(i+1,j),P(i,j+1)]);if(j<m-1)L.push([P(i+1,j),P(i+1,j+1),P(i,j+1)])}return tris(L)}
+function roofShape(){const a=[-.5,-.5,-.5],b=[.5,-.5,-.5],c=[0,.5,-.5],d=[-.5,-.5,.5],e=[.5,-.5,.5],f=[0,.5,.5];return tris([[a,b,c],[d,e,f],...quad(a,c,f,d),...quad(b,c,f,e),...quad(a,b,e,d)])}
+const SHAPE={box:boxShape(),cone:coneShape(8,0),cyl:coneShape(12,1),ball:sphereShape(10,7),roof:roofShape()};
+const rgb=h=>[(h>>16&255)/255,(h>>8&255)/255,(h&255)/255];
+function upload(data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);return{b,n:data.length/10}}
+/* bake many shapes into one static mesh */
+function bake(out,shape,M,col,e){const c=rgb(col);for(const [p,n] of SHAPE[shape]){
+ const x=M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12],y=M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13],z=M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14];
+ /* inverse-scale normals */
+ const s=[0,4,8].map(i=>M[i]*M[i]+M[i+1]*M[i+1]+M[i+2]*M[i+2]||1);
+ const nx=M[0]*n[0]/s[0]+M[4]*n[1]/s[1]+M[8]*n[2]/s[2],ny=M[1]*n[0]/s[0]+M[5]*n[1]/s[1]+M[9]*n[2]/s[2],nz=M[2]*n[0]/s[0]+M[6]*n[1]/s[1]+M[10]*n[2]/s[2],l=Math.hypot(nx,ny,nz)||1;
+ out.push(x,y,z,nx/l,ny/l,nz/l,c[0],c[1],c[2],e)}}
+const UNIT={};for(const k in SHAPE){const d=[];bake(d,k,IDENT,0xffffff,0);UNIT[k]=upload(d)}
+let bound=null;
+function bind(m){if(bound===m)return;bound=m;gl.bindBuffer(gl.ARRAY_BUFFER,m.b);gl.vertexAttribPointer(A.aP,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(A.aN,3,gl.FLOAT,false,40,12);gl.vertexAttribPointer(A.aC,3,gl.FLOAT,false,40,24);gl.vertexAttribPointer(A.aE,1,gl.FLOAT,false,40,36)}
+let calls=0;
+function drawMesh(m,M,col,e,a){calls++;bind(m);gl.uniformMatrix4fv(U.uM,false,M);gl.uniform3fv(U.uC,col);gl.uniform1f(U.uE,e);gl.uniform1f(U.uA,a);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+let glassQueue=[];
+/* part(parent, shape, colour, x,y,z, sx,sy,sz, glow, ry,rx,rz, alpha) */
+function part(P,sh,col,x,y,z,sx,sy,sz,e=0,ry=0,rx=0,rz=0,a=1){const M=mul(P,trs(x,y,z,sx,sy,sz,ry,rx,rz));
+ if(a<1)glassQueue.push([UNIT[sh],M,rgb(col),e,a]);else drawMesh(UNIT[sh],M,rgb(col),e,1)}
+let VP=IDENT;
+function camera(eye,at){const f=[at[0]-eye[0],at[1]-eye[1],at[2]-eye[2]];let l=Math.hypot(...f);f.forEach((v,i)=>f[i]=v/l);
+ let r=[-f[2],0,f[0]];l=Math.hypot(...r)||1;r=r.map(v=>v/l);const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const V=new Float32Array([r[0],u[0],-f[0],0,r[1],u[1],-f[1],0,r[2],u[2],-f[2],0,-dot(r,eye),-dot(u,eye),dot(f,eye),1]);
+ const t=1/Math.tan(.55),asp=cv.width/cv.height,n=.8,fr=900;
+ const Pm=new Float32Array([t/asp,0,0,0,0,t,0,0,0,0,(fr+n)/(n-fr),-1,0,0,2*fr*n/(n-fr),0]);VP=mul(Pm,V)}
+function project(x,y,z){const w=VP[3]*x+VP[7]*y+VP[11]*z+VP[15];if(w<=0)return null;
+ return[((VP[0]*x+VP[4]*y+VP[8]*z+VP[12])/w*.5+.5)*1280,(.5-(VP[1]*x+VP[5]*y+VP[9]*z+VP[13])/w*.5)*720,w]}
+/* ---------- fixed railway network, generated per map ---------- */
+let NODES={},LINKS=[],EDGES=[],ADJ={},grid={},MAPR=2100;
+const DEPTH=16,RAMP=105;
+function makeNetwork(M){
+ NODES={};LINKS=[];EDGES=[];ADJ={};grid={};
+ const rings=M.rings.map(([R,n,phase],ri)=>{const ids=[];for(let i=0;i<n;i++){const a=i/n*6.28319+phase,fixed=ri===0&&(i===0||i===n/2);
+   const r=R*(1+(fixed?0:M.wave*Math.sin(i*M.freq+ri*2)+sr(-M.jit,M.jit)));const id='r'+ri+'_'+i;NODES[id]=['',Math.sin(a)*r,Math.cos(a)*r,1,0];ids.push(id)}
+  /* each node's axis points from the previous node to the next, so the loop flows smoothly */
+  ids.forEach((id,i)=>{const p=NODES[ids[(i+n-1)%n]],q=NODES[ids[(i+1)%n]];NODES[id][3]=q[1]-p[1];NODES[id][4]=q[2]-p[2]});
+  ids.forEach((id,i)=>LINKS.push([id,ids[(i+1)%n],1,-1]));return ids});
+ NODES.central=['Central Junction',0,0,0,1];
+ const n1=rings[0].length;
+ LINKS.push(['central',rings[0][0],1,-1],['central',rings[0][n1/2],-1,null],['central',rings[0][Math.round(n1*.75)],1,null],['central',rings[0][Math.round(n1*.25)],-1,null]);
+ /* diagonal connecting lines between neighbouring loops */
+ for(let ri=0;ri<rings.length-1;ri++){const A=rings[ri],B=rings[ri+1];
+  A.forEach((id,i)=>{if(i%M.spoke[ri])return;const a=NODES[id],turn=((i/M.spoke[ri])%2?1:-1)*M.skew[ri],want=Math.atan2(a[1],a[2])+turn;
+   const j=B.reduce((best,q)=>Math.abs(angleDiff(Math.atan2(NODES[q][1],NODES[q][2]),want))<Math.abs(angleDiff(Math.atan2(NODES[best][1],NODES[best][2]),want))?q:best,B[0]);LINKS.push([id,j,null,null])})}
+ for(const k in NODES){const n=NODES[k],l=Math.hypot(n[3],n[4]);n[3]/=l;n[4]/=l;ADJ[k]=[]}
+ LINKS.forEach(([a,b,sa,sb],id)=>{const A=NODES[a],B=NODES[b],L=Math.hypot(B[1]-A[1],B[2]-A[2]),k=L*.38;
+  if(sa===null)sa=A[3]*(B[1]-A[1])+A[4]*(B[2]-A[2])>=0?1:-1;
+  if(sb===null)sb=B[3]*(A[1]-B[1])+B[4]*(A[2]-B[2])>=0?1:-1;
+  const P=[[A[1],A[2]],[A[1]+A[3]*sa*k,A[2]+A[4]*sa*k],[B[1]+B[3]*sb*k,B[2]+B[4]*sb*k],[B[1],B[2]]];
+  const at=t=>[0,1].map(i=>(1-t)**3*P[0][i]+3*(1-t)**2*t*P[1][i]+3*(1-t)*t*t*P[2][i]+t**3*P[3][i]);
+  const fine=[];for(let i=0;i<=800;i++)fine.push(at(i/800));
+  let len=0;const acc=[0];for(let i=1;i<fine.length;i++){len+=Math.hypot(fine[i][0]-fine[i-1][0],fine[i][1]-fine[i-1][1]);acc.push(len)}
+  const n=Math.ceil(len/3),step=len/n,pts=[];let j=1;
+  for(let i=0;i<=n;i++){const s=i*step;while(j<acc.length-1&&acc[j]<s)j++;const q=(s-acc[j-1])/(acc[j]-acc[j-1]||1);pts.push([fine[j-1][0]+(fine[j][0]-fine[j-1][0])*q,fine[j-1][1]+(fine[j][1]-fine[j-1][1])*q])}
+  const e={id,a,b,sa,sb,len,step,pts,tun:null};EDGES.push(e);
+  ADJ[a].push({e,dir:1,side:sa});ADJ[b].push({e,dir:-1,side:sb})});
+ for(const e of EDGES)for(const p of e.pts){const k=Math.floor(p[0]/40)+','+Math.floor(p[1]/40);(grid[k]||(grid[k]=[])).push([p[0],p[1],e.id])}
+}
+/* distance from a spot to the closest line (optionally ignoring one line) */
+function trackGap(x,z,skip){let b=99;const i=Math.floor(x/40),j=Math.floor(z/40);for(let a=-1;a<2;a++)for(let c=-1;c<2;c++){const l=grid[(i+a)+','+(j+c)];if(l)for(const p of l)if(p[2]!==skip){const d=Math.hypot(p[0]-x,p[1]-z);if(d<b)b=d}}return b}
+/* height of the rails: 0 on the surface, -DEPTH underground, smooth ramps between */
+function elev(e,s){const t=e.tun;if(!t||s<=t[0]||s>=t[1])return 0;const k=Math.min(1,Math.min(s-t[0],t[1]-s)/RAMP);return -DEPTH*k*k*(3-2*k)}
+/* choose tunnel sections: long lines, away from towns, whose ramps cross no other line */
+function digTunnels(count,townIds){
+ const order=EDGES.slice().sort((a,b)=>((townIds.has(a.a)?1:0)+(townIds.has(a.b)?1:0))-((townIds.has(b.a)?1:0)+(townIds.has(b.b)?1:0))||((a.id*37)%101)-((b.id*37)%101));
+ let made=0;for(const e of order){if(made>=count)break;if(e.len<470||townIds.has(e.a)||townIds.has(e.b)||e.a==='central')continue;
+  const T=Math.min(e.len-140,520),t0=(e.len-T)/2,t1=t0+T;let ok=true;
+  for(let s=t0-20;s<=t1+20&&ok;s+=4){if(Math.min(s-t0,t1-s)>RAMP+6)continue;const p=legPos({e,dir:1},s);if(trackGap(p.x,p.z,e.id)<22)ok=false}
+  if(ok){e.tun=[t0,t1];made++}}
+ return made}
+const endNode=l=>l.dir>0?l.e.b:l.e.a, endSide=l=>l.dir>0?l.e.sb:l.e.sa, startNode=l=>l.dir>0?l.e.a:l.e.b;
+function legPos(l,u){const e=l.e,s=clamp(l.dir>0?u:e.len-u,0,e.len),i=Math.min(e.pts.length-2,Math.floor(s/e.step)),k=s/e.step-i,p=e.pts[i],q=e.pts[i+1];
+ const y=elev(e,s),slope=(elev(e,s+2)-elev(e,s-2))/4*l.dir;
+ return{x:p[0]+(q[0]-p[0])*k,z:p[1]+(q[1]-p[1])*k,h:Math.atan2((q[0]-p[0])*l.dir,(q[1]-p[1])*l.dir),y,pitch:-Math.atan(slope)}}
+const angleDiff=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+function exits(l){const n=endNode(l),side=endSide(l),h=legPos(l,l.e.len).h;
+ return ADJ[n].filter(o=>o.side!==side).map(o=>({e:o.e,dir:o.dir,turn:angleDiff(legPos(o,Math.min(110,o.e.len)).h,h)})).sort((a,b)=>b.turn-a.turn)}
+const straightest=a=>a.reduce((b,o,i)=>Math.abs(o.turn)<Math.abs(a[b].turn)?i:b,0);
+const legKey=l=>l.e.id*2+(l.dir>0?0:1);
+/* one forward-only shortest path search from the engine, reused for every destination */
+function exploreRails(cur,u){
+ const done={},list=[],open=[],push=(o,d,parent)=>open.push({l:o,d,parent});
+ for(const o of exits(cur))push(o,cur.e.len-u,null);
+ while(open.length){let m=0;for(let i=1;i<open.length;i++)if(open[i].d<open[m].d)m=i;const q=open[m];open[m]=open[open.length-1];open.pop();
+  const k=legKey(q.l);if(done[k])continue;done[k]=q;list.push(q);for(const o of exits(q.l))push(o,q.d+q.l.e.len,q)}
+ return{cur,u,done}}
+function routeTo(R,spots){let best=null;
+ for(const s of spots){const e=EDGES[s.id];
+  if(R.cur.e===e){const at=R.cur.dir>0?s.s:e.len-s.s;if(at>=R.u-8&&(!best||at-R.u<best.d))best={d:Math.max(0,at-R.u),q:null}}
+  for(const dir of [1,-1]){const q=R.done[s.id*2+(dir>0?0:1)];if(!q)continue;const d=q.d+(dir>0?s.s:e.len-s.s);if(!best||d<best.d)best={d,q}}}
+ return best}
+function routeLegs(R,r){const a=[];for(let q=r.q;q;q=q.parent)a.unshift(q.l);return[R.cur,...a]}
+/* surface points of the network near a world position */
+function spotsNear(x,z,max){const out=[];for(const e of EDGES){let bd=max,bi=-1;for(let i=0;i<e.pts.length;i++){const p=e.pts[i];if(Math.abs(p[0]-x)>max||Math.abs(p[1]-z)>max)continue;const d=Math.hypot(p[0]-x,p[1]-z);if(d<bd&&elev(e,i*e.step)>-1){bd=d;bi=i}}if(bi>=0)out.push({id:e.id,s:bi*e.step,d:bd})}return out}
+/* ---------- the four maps ---------- */
+let seed=7;const sr=(a=0,b=1)=>{seed=(seed*16807)%2147483647;return a+(seed/2147483647)*(b-a)};
+const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+const dist=(a,b,c,d)=>Math.hypot(a-c,b-d),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const MAPS=[
+ {id:'valley',n:'🌲 Snowy Valley',d:'Pine forests, cosy villages and frozen lakes',seed:7,
+  rings:[[600,8,0],[1200,14,.2],[1850,20,.07]],wave:.07,freq:2.1,jit:.035,spoke:[2,2],skew:[.42,.28],tunnels:9,
+  ground:0xcfe0f5,rock:0x4a5f86,sky:[.025,.045,.12],decor:'pine',walls:[0xa8424a,0x3f6f8f,0x8a6a45,0x4f7d55,0x7a5a8c,0xb8814a],tall:3,cave:[0x4b4656,0x5a5466],crystal:[0xffc46b,0x7fd8ff],
+  towns:['Frostbell Village','Pinewick','Holly Hollow','Starfall Town','Gingerbread Quay','Mistletoe Bend','Northlight Harbour','Robin Falls','Candlewood','Ivy Bridge','Snowdrop End','Bramble Mill','Evergreen Cross','Lantern Lake']},
+ {id:'peaks',n:'🏔️ Frozen Peaks',d:'Mountain passes, twisting lines and the most tunnels',seed:31,
+  rings:[[620,8,0],[1220,16,.1],[1860,22,.2]],wave:.1,freq:2.6,jit:.035,spoke:[2,2],skew:[.45,.3],tunnels:18,
+  ground:0xdcecff,rock:0x5b6788,sky:[.03,.06,.15],decor:'peak',walls:[0x6b5648,0x5d6f86,0x7a4b45,0x4c6a63],tall:2,cave:[0x35506e,0x44648a],crystal:[0x7ff6ff,0xb98cff],
+  towns:['Summit Post','Icefall','Eagle Pass','Glacier Gate','Frosthorn','Yeti Crossing','Silver Mine','Avalanche Rest','Cloudtop','North Ridge','Blue Crevasse','Husky Lodge','Pinnacle','White Wolf Camp']},
+ {id:'city',n:'🌃 Christmas City',d:'Skyscrapers, bright streets and subway tunnels',seed:53,
+  rings:[[580,10,0],[1180,16,0],[1800,24,.05]],wave:.035,freq:1.6,jit:.015,spoke:[2,2],skew:[.4,.25],tunnels:13,
+  ground:0xaebbd4,rock:0x2d3656,sky:[.045,.025,.1],decor:'city',walls:[0x34406b,0x5b3566,0x2f5d70,0x6e3a45,0x45506a],tall:20,cave:[0x555a66,0x767b86],crystal:[0xfff0b0,0xff6a6a],
+  towns:['Tinsel Central','Bauble Street','Neon Square','Jingle Docks','Carol Heights','Sleighbell Park','Garland Avenue','Midnight Market','Silver Tower','Wreath Wharf','Cocoa Quarter','Star Boulevard','Chimney Row','Parcel District']},
+ {id:'candy',n:'🍭 Candy Wonderland',d:'Pink snow, giant sweets and gingerbread towns',seed:89,
+  rings:[[600,8,0],[1190,14,.3],[1830,20,.15]],wave:.1,freq:1.35,jit:.03,spoke:[2,2],skew:[.45,.3],tunnels:10,
+  ground:0xffe0ee,rock:0x9a6ab0,sky:[.1,.04,.17],decor:'candy',walls:[0x9a5b2e,0xb0713a,0x8a4a26,0xc2854a],tall:3,cave:[0x7a3f6e,0x9a548a],crystal:[0xff8ad8,0x8affc9],
+  towns:['Sugarplum','Toffee Springs','Marzipan Hill','Lollipop Lane','Fudge Harbour','Gumdrop Glen','Nougat Falls','Caramel Cross','Peppermint Bay','Sherbet Town','Cookie Junction','Truffle Woods','Jellytot End','Praline Point']}];
+/* ---------- story adventure campaign ---------- */
+const ADVENTURE=[
+ {title:'The Missing Sleigh',map:0,tag:'CHAPTER 1 · SNOWY VALLEY',story:'A strange green aurora has appeared above Frostbell Village. Santa’s sleigh vanished in the storm. Deliver gifts, investigate the six secret places and break the first five locks.',goal:'Save Christmas in Snowy Valley.'},
+ {title:'The Frozen Signal',map:1,tag:'CHAPTER 2 · FROZEN PEAKS',story:'A distress signal is echoing from beyond the mountain passes. The Ice Titan is guarding an ancient railway beacon. Find the signal and push through the frozen peaks.',goal:'Save Christmas in Frozen Peaks.'},
+ {title:'Midnight in Christmas City',map:2,tag:'CHAPTER 3 · CHRISTMAS CITY',story:'The storm has reached the city. The streets are dark, the stations are sealed and a giant toy machine is waking beneath the subway. Restore the city lights.',goal:'Save Christmas in Christmas City.'},
+ {title:'The Candy Cane Heart',map:3,tag:'CHAPTER 4 · CANDY WONDERLAND',story:'The final clue points to the heart of Candy Wonderland. The Blizzard Spirit is protecting the last lock on Santa’s prison. This is the final journey.',goal:'Save Christmas in Candy Wonderland.'}
+];
+/* Optional chapter missions: each has its own objectives and a cosmetic reward. */
+const CHAPTER_MISSIONS=[
+ {items:[{id:'gifts',label:'Deliver 8 presents',event:'deliver',goal:8,reward:60},{id:'secrets',label:'Discover 2 hidden places',event:'secret',goal:2,reward:90},{id:'boss',label:'Defeat 1 boss',event:'boss',goal:1,reward:100}],prize:['deco','antlers'],prizeName:'Engine Antlers'},
+ {items:[{id:'tunnels',label:'Travel through 3 tunnels',event:'tunnel',goal:3,reward:70},{id:'gifts',label:'Deliver 12 presents',event:'deliver',goal:12,reward:90},{id:'boss',label:'Defeat 2 bosses',event:'boss',goal:2,reward:130}],prize:['paint','ice'],prizeName:'Titan Ice paint'},
+ {items:[{id:'legend',label:'Deliver 3 legendary presents',event:'legend',goal:3,reward:100},{id:'boss',label:'Defeat 2 bosses',event:'boss',goal:2,reward:130},{id:'secrets',label:'Discover 3 hidden places',event:'secret',goal:3,reward:100}],prize:['skin','galaxy'],prizeName:'Starry Galaxy skin'},
+ {items:[{id:'secrets',label:'Discover 4 hidden places',event:'secret',goal:4,reward:120},{id:'boss',label:'Defeat 3 bosses',event:'boss',goal:3,reward:180},{id:'gifts',label:'Deliver 16 presents',event:'deliver',goal:16,reward:140}],prize:['fx','aurora'],prizeName:'Aurora Ribbon'}
+];
+function adventure(){
+ const done=P.campaign.completed||[];screen(`<h2>🧭 Santa’s Adventure</h2><p>Four story chapters. Complete optional missions for extra snowflakes and exclusive train cosmetics.</p><p><b>${done.length}/4 chapters completed</b></p>`);
+ ADVENTURE.forEach((c,i)=>{const open=i===0||done.includes(i-1)||done.includes(i),m=CHAPTER_MISSIONS[i],summary=m.items.map(q=>q.label).join(' · '),status=done.includes(i)?'✅ COMPLETED':open?'▶ PLAY CHAPTER':'🔒 LOCKED';btn(`${status} · ${c.title}<span>${c.tag} · ${summary}</span>`,()=>{if(open)launchAdventure(i)},'wide'+(open?'':' off'))});
+ btn('Back to title',title,'alt')
+}
+function launchAdventure(i){const c=ADVENTURE[i];buildWorld(c.map);newGame(null,undefined,{index:i});resume();say(`📖 ${c.title}: ${c.story}`,10);say(`🎯 Optional missions: ${CHAPTER_MISSIONS[i].items.map(q=>q.label).join(' · ')}`,9);SFX.whistle()}
+const SECRET_KINDS=[
+ {n:'Frozen Lighthouse',k:'light',clue:'A logbook: "Saw the sleigh dragged north by a living blizzard."'},
+ {n:'Lost Elf Workshop',k:'shop',clue:'An elf note: "Five monsters hold five locks on Santa\'s prison."'},
+ {n:"Santa's Crashed Sleigh",k:'sleigh',clue:'Sleigh bells, still warm. Santa was taken alive!'},
+ {n:'Candy Cane Grove',k:'candy',clue:'Carved in sugar: "Christmas Spirit can melt the storm."'},
+ {n:'The Giant Snow Globe',k:'globe',clue:'Inside the globe: a tiny Santa, waving from an ice cage.'},
+ {n:'Reindeer Stables',k:'stable',clue:'The reindeer point to the heart of the final storm.'}];
+let TOWNS=[],SECRETS=[],houses=[],chunks={},MAP=MAPS[0],mapIndex=0,farMesh=null,tunnelCount=0;
+const CS=160;
+function chunk(x,z){const i=Math.floor(x/CS),j=Math.floor(z/CS),k=i+','+j;return chunks[k]||(chunks[k]={i,j,x:(i+.5)*CS,z:(j+.5)*CS,out:[],cave:[],m:null,cm:null,built:false,holes:[]})}
+/* scenery is remembered as small recipes and only turned into 3D when the train is near */
+function add(x,z,fn){const s=Math.floor(sr(1,2e9));chunk(x,z).out.push([s,fn])}
+function addCave(x,z,fn){const s=Math.floor(sr(1,2e9));chunk(x,z).cave.push([s,fn])}
+function put(P,o,sh,col,x,y,z,sx,sy,sz,e=0,ry=0,rx=0,rz=0){bake(o,sh,mul(P,trs(x,y,z,sx,sy,sz,ry,rx,rz)),col,e)}
+const LC=[0xff3344,0x33ff66,0xffd23a,0x44aaff,0xff66dd];
+function bulbs(P,o,x1,y1,z1,x2,y2,z2,n){for(let i=0;i<=n;i++){const t=i/n;put(P,o,'box',LC[i%5],x1+(x2-x1)*t,y1+(y2-y1)*t-Math.sin(t*Math.PI*3)**2*.35,z1+(z2-z1)*t,.42,.42,.42,2)}}
+function tree(x,z,s,lit){add(x,z,o=>{const P=trs(x,0,z,s,s,s);put(P,o,'box',0x5a3a22,0,1,0,.8,2,.8);const leaf=MAP.id==='peaks'?0x1d4f5a:0x14533a;
+ for(let i=0;i<3;i++){put(P,o,'cone',leaf,0,3+i*1.9,0,6-i*1.5,3.4,6-i*1.5);put(P,o,'cone',0xe8f2ff,0,4.15+i*1.9,0,(6-i*1.5)*.4,1.15,(6-i*1.5)*.4)}
+ if(lit){for(let i=0;i<18;i++){const t=i/18,a=i*2.4,r=2.9*(1-t)+.25;put(P,o,'box',LC[i%5],Math.cos(a)*r,2+t*6.6,Math.sin(a)*r,.45,.45,.45,2)}put(P,o,'cone',0xffe066,0,9.3,0,1.2,1.2,1.2,1)}})}
+function house(x,z,ry,town,deco){const city=MAP.id==='city',w=sr(6,9),d=sr(6,8),h=city?sr(8,MAP.tall):sr(4,3.5+MAP.tall),wall=MAP.walls[sr(0,MAP.walls.length)|0],candy=MAP.id==='candy';
+ add(x,z,o=>{const P=trs(x,0,z,1,1,1,ry);put(P,o,'box',wall,0,h/2,0,w,h,d);
+  if(city&&h>11){put(P,o,'box',0xf2f8ff,0,h+.3,0,w+.8,.6,d+.8);put(P,o,'box',0x222a44,0,h+1.3,0,w*.4,1.6,d*.4);put(P,o,'ball',LC[sr(0,5)|0],0,h+2.6,0,1.1,1.1,1.1,2)}
+  else{put(P,o,'roof',candy?0xfff6fb:0xf2f8ff,0,h+1.5,0,w+1.4,3,d+1.2);put(P,o,'box',0x7a3b32,w*.25,h+2.6,0,1.2,2.8,1.2);put(P,o,'box',0xffffff,w*.25,h+4.1,0,1.5,.35,1.5)}
+  put(P,o,'box',0x4a2a1a,0,1.3,d/2+.05,1.5,2.6,.2);put(P,o,'ball',0x1f7a3a,0,2.9,d/2+.2,1.1,1.1,.4);
+  for(let y=2.3;y<h-.6;y+=3.2)for(const wx of [-w*.3,w*.3])for(const s of [1,-1]){const on=sr()<.82;put(P,o,'box',on?0xffd978:0x33405c,wx,y,s*(d/2+.06),1.5,1.5,.15,on?1:0)}
+  if(candy)for(let i=-3;i<=3;i++)put(P,o,'ball',LC[(i+5)%5],i*w/7,h+.3,d/2+.5,.9,.9,.9,.5);
+  bulbs(P,o,-w/2,h+.15,d/2+.65,w/2,h+.15,d/2+.65,9)});
+ const H={x,z,top:h+4.5,r:Math.max(w,d)*.55,done:false,target:false,gold:false,town};if(!deco)houses.push(H);return H}
+function lamp(x,z){add(x,z,o=>{const P=trs(x,0,z);put(P,o,'box',0x222a33,0,2.6,0,.3,5.2,.3);put(P,o,'ball',0xffdf8a,0,5.4,0,1.2,1.2,1.2,1);put(P,o,'cyl',0xfff0c0,0,.14,0,5,.04,5,.75)})}
+function snowman(x,z){add(x,z,o=>{const P=trs(x,0,z);put(P,o,'ball',0xf5faff,0,1,0,2.4,2.2,2.4);put(P,o,'ball',0xf5faff,0,2.6,0,1.7,1.6,1.7);put(P,o,'ball',0xf5faff,0,3.8,0,1.2,1.2,1.2);put(P,o,'cone',0xff8820,0,3.8,.75,.3,.9,.3,0,0,1.571);put(P,o,'cyl',0x151515,0,4.7,0,.9,.8,.9)})}
+function scatter(x,z){ /* one piece of countryside scenery, depending on the map */
+ const r=sr(),s=sr(.7,1.6);
+ if(MAP.decor==='peak'){if(r<.45)tree(x,z,s,sr()<.05);else if(r<.75)add(x,z,o=>{const P=trs(x,0,z,s,s,s);put(P,o,'cone',MAP.rock,0,4,0,9,9,9,0,sr(0,3));put(P,o,'cone',0xf4fbff,0,6.9,0,3.9,3.4,3.9,0,0);put(P,o,'cone',MAP.rock,3,2,2,5,4,5,0,sr(0,3))});
+  else add(x,z,o=>{const P=trs(x,0,z,s,s,s);for(let i=0;i<4;i++)put(P,o,'cone',i%2?0x9fe0ff:0xd8f4ff,sr(-3,3),2.5,sr(-3,3),1.6,sr(4,9),1.6,.45,0,sr(-.3,.3),sr(-.3,.3))})}
+ else if(MAP.decor==='city'){if(r<.38){const w=sr(7,13),h=sr(8,34),c=MAP.walls[sr(0,5)|0];add(x,z,o=>{const P=trs(x,0,z,1,1,1,sr(0,.4));put(P,o,'box',c,0,h/2,0,w,h,w);put(P,o,'box',0xdfeaff,0,h+.3,0,w+.5,.6,w+.5);for(let y=3;y<h-2;y+=3.5)for(const q of [1,-1]){if(sr()<.75)put(P,o,'box',sr()<.8?0xffd978:0x8fd8ff,0,y,q*(w/2+.05),w*.75,1.1,.1,1);if(sr()<.75)put(P,o,'box',0xffd978,q*(w/2+.05),y,0,.1,1.1,w*.75,1)}if(sr()<.35)put(P,o,'cone',0xffe066,0,h+3,0,3,5,3,1)})}
+  else if(r<.75)tree(x,z,s*.8,sr()<.45);else lamp(x,z)}
+ else if(MAP.decor==='candy'){if(r<.36)add(x,z,o=>{const P=trs(x,0,z,s,s,s),a=LC[sr(0,5)|0];put(P,o,'box',0xffffff,0,4,0,.7,8,.7);put(P,o,'ball',a,0,9.5,0,5.6,5.6,1.6,.35);put(P,o,'ball',0xffffff,0,9.5,0,3.6,3.6,1.9,.35);put(P,o,'ball',a,0,9.5,0,1.7,1.7,2.2,.35)});
+  else if(r<.6)add(x,z,o=>{const P=trs(x,0,z,s,s,s,sr(0,6));for(let j=0;j<6;j++)put(P,o,'cyl',j%2?0xffffff:0xe0303a,0,.8+j*1.5,0,1.2,1.5,1.2,.25);for(let j=1;j<4;j++)put(P,o,'cyl',j%2?0xffffff:0xe0303a,j*.9,9.4+(j<3?.4:-.3),0,1.2,1.2,1.2,.25,0,0,1.57)});
+  else if(r<.82)add(x,z,o=>{const c=[0xff7ab8,0x7affc0,0xffd25a,0x8ac8ff][sr(0,4)|0];put(trs(x,0,z,s,s,s),o,'ball',c,0,.6,0,5,4.6,5,.25);for(let i=0;i<9;i++){const a=i*2.4;put(trs(x,0,z,s,s,s),o,'box',0xffffff,Math.cos(a)*2.1,1.4+(i%3)*.6,Math.sin(a)*2.1,.35,.35,.35,.8)}});
+  else tree(x,z,s,sr()<.3)}
+ else tree(x,z,s,sr()<.07)}
+function secretModel(o,x,z,k){const P=trs(x,0,z);
+ if(k==='light'){for(let i=0;i<6;i++)put(P,o,'cyl',i%2?0xf5f5f5:0xc4333c,0,2+i*4,0,8-i*.7,4,8-i*.7);put(P,o,'ball',0xfff2a0,0,27,0,5,5,5,1);put(P,o,'cone',0xc4333c,0,31,0,6,4,6)}
+ if(k==='shop'){put(P,o,'box',0x2f7d4f,0,4,0,13,8,10);put(P,o,'roof',0xc4333c,0,11,0,15,6,11);bulbs(P,o,-7,8,5.6,7,8,5.6,16);for(let i=-4;i<=4;i+=4)put(P,o,'box',0xffd978,i,3.5,5.1,2.2,2.2,.2,1)}
+ if(k==='sleigh'){put(P,o,'box',0xc4222f,0,2.5,0,5,3,9,0,0,0,.3);for(const q of [-3,3])put(P,o,'box',0xffd23a,q,.6,0,.4,.5,12,1,0,0,.2);for(let i=0;i<9;i++)put(P,o,'box',LC[i%5],sr(-7,7),.8,sr(-7,7),1.6,1.6,1.6,.4,sr(0,3))}
+ if(k==='candy'){for(let i=0;i<14;i++){const a=i/14*6.28,u=Math.sin(a)*12,v=Math.cos(a)*12;for(let j=0;j<7;j++)put(P,o,'cyl',j%2?0xffffff:0xe0303a,u,.8+j*1.6,v,1.4,1.6,1.4,.3);put(P,o,'ball',0xe0303a,u,12.5,v,2.4,2.4,2.4,.5)}}
+ if(k==='globe'){put(P,o,'cyl',0x7a4a2a,0,2,0,18,4,18);put(P,o,'cone',0x1b6b48,-3,8,0,6,9,6);put(P,o,'box',0xd8303a,3,6,0,3,4,3,.4);put(P,o,'ball',0xffd9c0,3,9,0,2,2,2,.4);bulbs(P,o,-9,4.4,7,9,4.4,7,18)}
+ if(k==='stable'){put(P,o,'box',0x6a4426,0,3,0,16,6,9);put(P,o,'roof',0xf2f8ff,0,8,0,18,4,11);for(let i=-6;i<=6;i+=4){put(P,o,'box',0x8a5a30,i,2.4,8,1.6,1.8,3);put(P,o,'box',0x8a5a30,i,4,9.6,1,1.4,1.6);put(P,o,'ball',0xff2222,i,4,10.6,.7,.7,.7,1);for(const q of [-.7,.7])put(P,o,'box',0xd9c7a0,i+q,5.5,9.3,.2,2,.2,0,0,0,-q*.5)}}}
+
+/* ----- tunnels: ramps cut into the ground, then a lit cavern underneath ----- */
+function buildTunnel(e){
+ const [t0,t1]=e.tun,L={e,dir:1};
+ for(let s=t0;s<t1;s+=3){const a=legPos(L,s),b=legPos(L,Math.min(t1,s+3)),m=legPos(L,s+1.5),depth=Math.min(s+1.5-t0,t1-s-1.5),len=dist(a.x,a.z,b.x,b.z)+.5,idx=Math.round((s-t0)/3),y=m.y;
+  const P=trs(m.x,0,m.z,1,1,1,m.h),covered=y<=-DEPTH+.3;
+  if(y<-.25){for(let gx=-1;gx<=1;gx++)for(let gz=-1;gz<=1;gz++){const c=chunk(m.x+gx*12,m.z+gz*12);if(!c.holes.some(q=>q[0]===m.x&&q[1]===m.z))c.holes.push([m.x,m.z])}}
+  if(!covered&&y<-.25){ /* open cutting: stone walls and a snowy lip */
+   add(m.x,m.z,o=>{const h=-y+.2;for(const q of [-1,1]){put(P,o,'box',idx%2?0x6d7590:0x7c849e,q*8.4,y+h/2-.1,0,1.2,h,len);put(P,o,'box',MAP.ground,q*13,-.1,0,9.4,.14,len);put(P,o,'box',0xb8c2d8,q*8.4,.35,0,1.5,.5,len);if(idx%4===0)put(P,o,'ball',LC[(idx/4+q+5)%5|0],q*8.4,1,0,.9,.9,.9,2)}put(P,o,'box',0x2c3042,0,y-.25,0,17,.4,len)})}
+  if(covered){addCave(m.x,m.z,o=>{const c=MAP.cave[idx%2];put(P,o,'box',0x2a2833,0,y-.35,0,18,.5,len);
+    for(const q of [-1,1]){put(P,o,'box',c,q*(9+sr(-.3,.5)),y+4.5,0,1.6,9.4,len);put(P,o,'box',MAP.cave[(idx+1)%2],q*7.2,y+11,0,1.4,5.6,len,0,0,0,q*.72)}
+    put(P,o,'box',c,0,y+13.4,0,11,1,len);
+    if(idx%7===0){for(const q of [-1,1]){put(P,o,'box',0x5a3a22,q*8,y+4.5,0,.8,9,1);put(P,o,'box',0x5a3a22,q*6.3,y+10.8,0,.8,5,1,0,0,0,q*.72);put(P,o,'ball',0xffd37a,q*7.6,y+8,0,1,1,1,1)}put(P,o,'box',0x5a3a22,0,y+12.7,0,9.5,.7,1);bulbs(P,o,-5,y+12.1,0,5,y+12.1,0,10)}
+    if(idx%3===1){const q=sr()<.5?1:-1,col=MAP.crystal[sr(0,2)|0];for(let i=0;i<3;i++)put(P,o,'cone',col,q*(7.7-i*.3),y+1+i*.3,i-1,.9,sr(1.8,4),.9,1,0,sr(-.4,.4),q*.5)}
+    if(idx%5===2)put(P,o,'cone',MAP.cave[1],sr(-4,4),y+12,0,1,sr(1,2.4),1,0,0,3.1416)})}
+  /* snow mound over the buried part */
+  if(covered&&idx%9===4&&depth>RAMP+22){const w=sr(34,48),h=sr(9,17);if(trackGap(m.x,m.z,e.id)>w/2+8)add(m.x,m.z,o=>{put(trs(m.x,0,m.z),o,'cone',MAP.rock,0,h/2-.3,0,w,h,w,0,sr(0,3));put(trs(m.x,0,m.z),o,'cone',0xf0f7ff,0,h*.8-.25,0,w*.42,h*.42,w*.42,0,0)})}
+ }
+ /* portals: stone arch with lights where the line goes under */
+ for(const s of [t0+RAMP,t1-RAMP]){const p=legPos(L,s),P=trs(p.x,0,p.z,1,1,1,p.h),both=o=>{const y=-DEPTH;
+   for(const q of [-1,1]){put(P,o,'box',0x8a8fa8,q*9.3,y+6,0,2.8,12.4,3);put(P,o,'box',0x9aa0ba,q*7,y+13,0,5,2.6,3,0,0,0,q*.7)}
+   put(P,o,'box',0x8a8fa8,0,y+14.6,0,12,2.6,3);bulbs(P,o,-7.5,y+10.5,1.8,0,y+13.4,1.8,9);bulbs(P,o,0,y+13.4,1.8,7.5,y+10.5,1.8,9);bulbs(P,o,-7.5,y+10.5,-1.8,0,y+13.4,-1.8,9);bulbs(P,o,0,y+13.4,-1.8,7.5,y+10.5,-1.8,9)};
+  add(p.x,p.z,o=>{both(o);put(P,o,'ball',0xffe066,0,1.6,0,2,2,.8,1);put(P,o,'box',0xf2f8ff,0,.25,0,22,.6,4)});addCave(p.x,p.z,both)}
+}
+function bakeTrack(){
+ for(const e of EDGES){const lift=(e.id%7)*.006;
+  for(let i=0;i<e.pts.length-1;i++){const m=legPos({e,dir:1},(i+.5)*e.step),L=e.step+.12,under=m.y<=-DEPTH+.3;
+   const piece=o=>{const P=trs(m.x,m.y,m.z,1,1,1,m.h,m.pitch);put(P,o,'box',0x59606e,0,.06+lift,0,6.8,.12,L);put(P,o,'box',0x4a3020,0,.2+lift,-e.step/4,5.8,.18,.7);put(P,o,'box',0x4a3020,0,.2+lift,e.step/4,5.8,.18,.7);for(const s of [-2,2])put(P,o,'box',0xb8c2d4,s,.42+lift,0,.28,.3,L,.14)};
+   if(under)addCave(m.x,m.z,piece);else add(m.x,m.z,piece)}}
+}
+function groundTile(o,x0,z0,x1,z1,col){const c=rgb(col);for(const [x,z] of [[x0,z0],[x1,z0],[x1,z1],[x0,z0],[x1,z1],[x0,z1]])o.push(x,0,z,0,1,0,c[0],c[1],c[2],0)}
+function buildChunk(c){
+ const o=[],cv_=[],x0=c.i*CS,z0=c.j*CS;
+ if(!c.holes.length)groundTile(o,x0,z0,x0+CS,z0+CS,MAP.ground);
+ else{const S=8,N=CS/S;for(let a=0;a<N;a++){let run=null;for(let b=0;b<=N;b++){const x=x0+a*S+S/2,z=z0+b*S+S/2,hole=b===N||c.holes.some(h=>Math.abs(h[0]-x)<9.5&&Math.abs(h[1]-z)<9.5&&dist(h[0],h[1],x,z)<9.5);
+    if(!hole&&run===null)run=b;if(hole&&run!==null){groundTile(o,x0+a*S,z0+run*S,x0+(a+1)*S,z0+b*S,MAP.ground);run=null}}}}
+ const keep=seed;for(const [s,f] of c.out){seed=s%2147483646+1;f(o)}for(const [s,f] of c.cave){seed=s%2147483646+1;f(cv_)}seed=keep;
+ c.m=upload(o);c.cm=cv_.length?upload(cv_):null;c.built=true}
+function freeChunk(c){if(!c.built)return;gl.deleteBuffer(c.m.b);if(c.cm)gl.deleteBuffer(c.cm.b);c.m=c.cm=null;c.built=false}
+/* build what is near, drop what is far */
+function streamWorld(x,z,budget){
+ const need=[];for(const k in chunks){const c=chunks[k],d=dist(c.x,c.z,x,z);if(d<620&&!c.built)need.push([d,c]);else if(d>900&&c.built)freeChunk(c)}
+ need.sort((a,b)=>a[0]-b[0]);for(let i=0;i<need.length&&(i<budget||need[i][0]<240);i++)buildChunk(need[i][1])}
+
+function buildWorld(index,special){
+ for(const k in chunks)freeChunk(chunks[k]);if(farMesh)gl.deleteBuffer(farMesh.b);bound=null;
+ mapIndex=index;MAP=special||MAPS[index];seed=MAP.seed;chunks={};houses=[];TOWNS=[];SECRETS=[];
+ makeNetwork(MAP);
+ MAPR=0;for(const k in NODES)MAPR=Math.max(MAPR,Math.abs(NODES[k][1]),Math.abs(NODES[k][2]));MAPR+=130;
+ /* towns spread over the three loops, secrets out on the far loop */
+ const ringIds=r=>Object.keys(NODES).filter(k=>k.startsWith('r'+r+'_'));
+ const townIds=[];const spread=(ids,n,off)=>{for(let i=0;i<n;i++)townIds.push(ids[(off+Math.round(i*ids.length/n))%ids.length])};
+ spread(ringIds(0),4,0);spread(ringIds(1),5,1);spread(ringIds(2),5,2);
+ townIds.forEach((id,i)=>{NODES[id][0]=MAP.towns[i];TOWNS.push({n:MAP.towns[i],id,x:NODES[id][1],z:NODES[id][2],c:MAP.id==='city'?20:18,houses:[]})});
+ const free=ringIds(2).filter(id=>!townIds.includes(id)),secretIds=[];
+ SECRET_KINDS.forEach((q,i)=>{const id=free[Math.floor(i*free.length/6)],n=NODES[id],a=Math.atan2(n[1],n[2]);let x=n[1],z=n[2];
+  for(let r=34;r<60;r+=3){x=n[1]+Math.sin(a)*r;z=n[2]+Math.cos(a)*r;if(trackGap(x,z)>=26)break}
+  SECRETS.push({...q,x,z,id});secretIds.push(id);n[0]=q.n.replace(/^The |^Frozen |^Lost /,'')+' Halt'});
+ let jn=0;const compass=(x,z)=>['North','North East','East','South East','South','South West','West','North West'][(Math.round(Math.atan2(-x,z)/.7854)+8)%8];
+ const used={};for(const k in NODES)if(!NODES[k][0]){const w=compass(NODES[k][1],NODES[k][2]);used[w]=(used[w]||0)+1;NODES[k][0]=`${w} Points ${used[w]}`}
+ tunnelCount=digTunnels(MAP.tunnels,new Set(townIds));
+ const spotsTaken=[],clear=(x,z,r)=>spotsTaken.every(s=>dist(x,z,s[0],s[1])>s[2]+r),take=(x,z,r)=>spotsTaken.push([x,z,r]);
+ for(const s of SECRETS){take(s.x,s.z,20);add(s.x,s.z,o=>secretModel(o,s.x,s.z,s.k))}
+ /* towns: houses face the railway on both sides */
+ for(const t of TOWNS){const front=[],back2=[];
+  for(let back=22;back<170;back+=15)for(const o of ADJ[t.id])if(back<o.e.len*.45){const p=legPos(o,back);for(const s of [1,-1]){front.push([p.x+Math.cos(p.h)*s*19,p.z-Math.sin(p.h)*s*19,p.h-s*1.5708]);back2.push([p.x+Math.cos(p.h)*s*38,p.z-Math.sin(p.h)*s*38,p.h-s*1.5708])}}
+  for(const [x,z,f] of front){if(t.houses.length>=t.c)break;if(trackGap(x,z)<15.5||!clear(x,z,6.5))continue;take(x,z,5);t.houses.push(house(x,z,f,t,false))}
+  let deco=0;for(const [x,z,f] of back2){if(deco>=14)break;if(trackGap(x,z)<16||!clear(x,z,6.5))continue;take(x,z,5);house(x,z,f,t,true);deco++}
+  /* station platform, sign and festive arches */
+  const first=ADJ[t.id][0];for(let u=0;u<36;u+=4){const p=legPos(first,u+2),P=trs(p.x,0,p.z,1,1,1,p.h);if(u>=8)add(p.x,p.z,c=>{put(P,c,'box',0x8a8f9c,5.9,.55,0,3.6,1.1,4.2);put(P,c,'box',0xf2f8ff,5.9,1.15,0,3.8,.15,4.3);put(P,c,'box',0xffd23a,4.2,1.25,0,.25,.1,4.2,.6);if(u===16){put(P,c,'cyl',0x2a2f3a,7,3,0,.4,4,.4);put(P,c,'box',0xb51f2c,7,5.4,0,.5,1.8,5);bulbs(P,c,6.6,6.5,-2.5,6.6,6.5,2.5,8)}if(u===8||u===32){for(const q of [4.6,7.4])put(P,c,'box',0x3a4256,q,3,0,.25,4,.25);put(P,c,'roof',0xc4333c,5.9,5.8,0,4.4,1.4,3)}})}
+  for(const o of ADJ[t.id])for(const u of [60,150]){if(u>o.e.len*.45)continue;const p=legPos(o,u);if(trackGap(p.x,p.z,o.e.id)<12)continue;const P=trs(p.x,0,p.z,1,1,1,p.h);
+   add(p.x,p.z,c=>{for(const q of [-1,1]){put(P,c,'box',0x1f6a48,q*7.6,6.2,0,.7,12.4,.7);put(P,c,'box',0x1f6a48,q*5.4,14,0,.7,5.6,.7,0,0,0,q*.85)}put(P,c,'box',0x1f6a48,0,15.7,0,7,.7,.7);bulbs(P,c,-7.6,12,0,0,15.2,0,12);bulbs(P,c,0,15.2,0,7.6,12,0,12);put(P,c,'cone',0xffe066,0,17.4,0,2.4,2.8,1,1)})}
+  for(let u=14;u<150;u+=30)for(const q of ADJ[t.id])if(u<q.e.len*.45){const p=legPos(q,u),x=p.x+Math.cos(p.h)*9,z=p.z-Math.sin(p.h)*9;if(trackGap(x,z)>7)lamp(x,z)}
+  let placed=false;for(let r=24;r<130&&!placed;r+=7)for(let a=0;a<6.28&&!placed;a+=.5){const x=t.x+Math.sin(a)*r,z=t.z+Math.cos(a)*r;if(trackGap(x,z)>16&&clear(x,z,9)){tree(x,z,2.6,true);take(x,z,8);placed=true}}
+  for(let i=0,n=0;i<70&&n<4;i++){const x=t.x+sr(-80,80),z=t.z+sr(-80,80);if(trackGap(x,z)>10&&clear(x,z,3)){snowman(x,z);take(x,z,2);n++}}}
+ /* frozen lakes */
+ const lakes=[];for(let i=0;i<400&&lakes.length<(MAP.id==='city'?4:14);i++){const x=sr(-MAPR,MAPR),z=sr(-MAPR,MAPR),r=sr(30,58);
+  if(!clear(x,z,r+4))continue;let ok=true;for(let a=0;a<6.28&&ok;a+=.3)for(const q of [.35,.7,1.05])if(trackGap(x+Math.sin(a)*r*q,z+Math.cos(a)*r*q)<16){ok=false;break}
+  if(ok&&trackGap(x,z)>16){lakes.push([x,z,r]);take(x,z,r);add(x,z,o=>{const P=trs(x,0,z);put(P,o,'cyl',0xf4faff,0,.04,0,r*2+6,.08,r*2+6);put(P,o,'cyl',MAP.id==='candy'?0xb98cff:0x5fb4ee,0,.1,0,r*2,.1,r*2,.3);for(let k=0;k<10;k++)put(P,o,'box',0xdff4ff,sr(-r*.6,r*.6),.17,sr(-r*.6,r*.6),sr(3,12),.03,.5,.7,sr(0,3))})}}
+ /* countryside */
+ const step=MAP.id==='city'?34:31;
+ for(let gx=-MAPR-250;gx<MAPR+250;gx+=step)for(let gz=-MAPR-250;gz<MAPR+250;gz+=step){const x=gx+sr(-13,13),z=gz+sr(-13,13);if(sr()<.38||trackGap(x,z)<19||!clear(x,z,7))continue;scatter(x,z)}
+ /* trackside poles with lights so the journey always sparkles */
+ for(const e of EDGES)for(let s=70;s<e.len-70;s+=95){if(elev(e,s)<-.2)continue;const p=legPos({e,dir:1},s),x=p.x+Math.cos(p.h)*7.6,z=p.z-Math.sin(p.h)*7.6;if(trackGap(x,z,e.id)>8)lamp(x,z)}
+ for(const e of EDGES)if(e.tun)buildTunnel(e);
+ bakeTrack();
+ /* make sure every chunk of the map has ground */
+ for(let x=-MAPR-500;x<MAPR+500;x+=CS)for(let z=-MAPR-500;z<MAPR+500;z+=CS)chunk(x,z);
+ /* mountain wall around the whole map */
+ const far=[];for(let i=0;i<150;i++){const a=i/150*6.2832,r=MAPR*1.22+sr(-80,120),x=Math.sin(a)*r,z=Math.cos(a)*r,h=sr(160,340)*(MAP.id==='peaks'?1.35:1),P=trs(x,0,z);
+  put(P,far,'cone',MAP.rock,0,h/2-2,0,h*1.35,h,h*1.35,0,sr(0,3));put(P,far,'cone',0xeef6ff,0,h*.82-1.7,0,h*.49,h*.37,h*.49,0,0)}
+ farMesh=upload(far);
+}
+/* ---------- synthesised sound: music, train, bosses and the world ---------- */
+let AC=null,muted=false,beat=0,beatT=0,chuffT=0,clackT=0,envT=3,noiseBuf=null,loops=null,soundCount={tone:0,noise:0};
+function audioOn(){try{if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();
+  noiseBuf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const loop=(type,f)=>{const s=AC.createBufferSource(),fl=AC.createBiquadFilter(),a=AC.createGain();s.buffer=noiseBuf;s.loop=true;fl.type=type;fl.frequency.value=f;a.gain.value=0;s.connect(fl);fl.connect(a);a.connect(AC.destination);s.start();return{a,fl}};
+  loops={wind:loop('bandpass',420),rumble:loop('lowpass',130)}}AC.resume()}catch(e){}}
+const sfxOn=()=>AC&&!muted&&P.vol.sfx, musicOn=()=>AC&&!muted&&P.vol.music;
+function osc(f,d,type,v,slide,when){soundCount.tone++;const t=AC.currentTime+when,o=AC.createOscillator(),a=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f+slide),t+d);a.gain.setValueAtTime(.0001,t);a.gain.linearRampToValueAtTime(v,t+Math.min(.02,d/4));a.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(a);a.connect(AC.destination);o.start(t);o.stop(t+d+.02)}
+function tone(f,d=.2,type='sine',v=.12,slide=0,when=0){if(!sfxOn())return;osc(f,d,type,v,slide,when);if(G&&G.under)osc(f,d,type,v*.35,slide,when+.13)}
+function hiss(d,freq,v,type='bandpass',when=0){if(!noiseBuf||muted)return;soundCount.noise++;const t=AC.currentTime+when,s=AC.createBufferSource(),f=AC.createBiquadFilter(),a=AC.createGain();s.buffer=noiseBuf;f.type=type;f.frequency.value=freq;a.gain.setValueAtTime(v,t);a.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(f);f.connect(a);a.connect(AC.destination);s.start(t,Math.random()*1.5);s.stop(t+d)}
+const SFX={shot:()=>tone(500,.09,'triangle',.07,-300),hit:()=>tone(220,.1,'square',.05,-120),hurt:()=>{tone(110,.3,'sawtooth',.14,-60);if(sfxOn())hiss(.3,500,.18)},
+ deliver:()=>[660,880,1320].forEach((f,i)=>tone(f,.28,'sine',.13,0,i*.08)),level:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.35,'triangle',.12,0,i*.1)),
+ whistle:()=>{[587,698,880].forEach(f=>tone(f,1.1,'triangle',.07,-12));if(sfxOn())hiss(1,2600,.05)},boss:()=>[98,92,87].forEach((f,i)=>tone(f,.8,'sawtooth',.16,0,i*.25)),
+ boost:()=>{tone(160,.8,'sawtooth',.09,500);if(sfxOn())hiss(.8,1500,.12)},boom:()=>{tone(90,.6,'sine',.25,-55);if(sfxOn())hiss(.7,320,.35,'lowpass')},phase:()=>[196,233,277,370].forEach((f,i)=>tone(f,.3,'square',.08,0,i*.09))};
+/* three original tunes: [melody semitones], chord roots every 4 beats */
+const SONGS={travel:{bpm:.25,root:523,mel:[0,4,7,12,11,7,9,null,9,12,14,12,9,7,4,null,5,9,12,9,7,4,2,null,4,7,9,7,5,2,0,null],chords:[0,0,-3,-3,5,5,-5,-5],kind:'sine'},
+ tunnel:{bpm:.31,root:392,mel:[0,null,7,null,10,null,7,null,3,null,10,null,12,null,10,null],chords:[0,-4,-7,-5],kind:'triangle'},
+ boss:{bpm:.15,root:440,mel:[0,0,3,0,6,5,3,0,0,0,7,6,5,3,2,-1],chords:[0,0,-4,-5],kind:'square'}};
+function music(dt,which){if(!musicOn())return;beatT-=dt;if(beatT>0)return;const s=SONGS[which],i=beat++;beatT=s.bpm;
+ const n=s.mel[i%s.mel.length],c=s.chords[(i>>2)%s.chords.length],boss=which==='boss';
+ if(n!==null)osc(s.root*2**(n/12),s.bpm*1.5,s.kind,boss?.025:.04,0,0);
+ if(i%4===0){const base=s.root/4*2**(c/12);osc(base,s.bpm*3.6,'triangle',.07,0,0);for(const k of [boss?3:4,7])osc(base*2*2**(k/12),s.bpm*3.6,'sine',.018,0,0)}
+ if(boss){if(i%2===0)osc(120,.14,'sine',.12,-80,0);if(i%4===2)hiss(.12,1800,.08)}else if(i%2===1)hiss(.09,7000,which==='tunnel'?.012:.03,'highpass')}
+/* train wheels and steam, wind, cave drips, owls and distant sleigh bells */
+function ambience(dt,active){
+ if(!loops)return;const on=active&&sfxOn(),v=on&&G?Math.abs(G.speed):0,wind=on&&G&&!G.under?{clear:.012,aurora:.01,snow:.022,blizzard:.11}[G.weather]:0;
+ loops.wind.a.gain.setTargetAtTime(wind,AC.currentTime,.5);loops.wind.fl.frequency.setTargetAtTime(360+Math.sin(performance.now()/900)*140,AC.currentTime,.3);
+ loops.rumble.a.gain.setTargetAtTime(Math.min(.12,v*.0022)*(G&&G.under?1.7:1),AC.currentTime,.2);
+ if(!on||!G)return;
+ if(v>1){chuffT-=dt;if(chuffT<=0){chuffT=clamp(5/v,.11,.7);if(G.train==='bullet')tone(180+v*5,.12,'sine',.018);else hiss(.1,G.train==='sleigh'?3200:750,.075)}
+  clackT-=dt;if(clackT<=0){clackT=8.4/v;hiss(.04,2300,.07);hiss(.04,1700,.055,'bandpass',.075)}}
+ envT-=dt;if(envT<=0){envT=rnd(3,8);if(G.under)tone(rnd(900,1600),.18,'sine',.05,-500);else if(Math.random()<.5){for(let i=0;i<6;i++)tone(i%2?2900:3500,.08,'sine',.012,0,i*.11)}else{tone(390,.35,'sine',.025,-40);tone(370,.55,'sine',.025,-50,.45)}}}
+/* ---------- progression: save, quests, achievements, garage, leaderboards, daily events ---------- */
+const TRAINS={
+ steam:{n:'🚂 Christmas Steam Train',d:'The balanced classic',cost:0,top:1,hp:0,score:1,rack:0,boost:1},
+ bullet:{n:'🚄 Bullet Train',d:'25% faster, 10 less health',cost:3000,top:1.25,hp:-10,score:1,rack:0,boost:1},
+ golden:{n:'👑 Golden Christmas Train',d:'+25% score, +6 rack, +25% snowflakes',cost:7500,top:1.04,hp:10,score:1.25,rack:6,boost:1,coins:1.25},
+ sleigh:{n:"🛷 Santa's Ultimate Sleigh Train",d:'+50 health, 12% faster, boost refills twice as fast',cost:15000,top:1.12,hp:50,score:1.1,rack:4,boost:2}};
+/* items with a null cost can only be earned */
+const ITEMS={
+ paint:{classic:{n:'Classic Green',cost:0,c:0x1d6b43,c2:0xb0202e},blue:{n:'Royal Blue',cost:600,c:0x2347a8,c2:0x15275e},purple:{n:'Plum Pudding',cost:600,c:0x6a2f8f,c2:0x3d1a55},pink:{n:'Candy Pink',cost:800,c:0xe05a98,c2:0x8fdcc8},night:{n:'Midnight Black',cost:1000,c:0x1b1f2e,c2:0x7a1420},
+   ice:{n:'Titan Ice',cost:null,how:'Defeat the Ice Titan',c:0x8fd8ff,c2:0x2f6fa8},goldpaint:{n:'Solid Gold',cost:null,how:'Quest: Gift Marathon',c:0xe8b023,c2:0x9a6a10}},
+ skin:{plain:{n:'Plain',cost:0},cane:{n:'Candy Cane Stripes',cost:1200,s:[0xffffff,0xe0303a]},frost:{n:'Frost Camo',cost:1200,s:[0xe8f6ff,0x78a8d0]},galaxy:{n:'Starry Galaxy',cost:1800,s:[0x8a5cff,0x3ad8ff],glow:true},toybox:{n:'Toybox',cost:null,how:'Defeat the Giant Toy Monster',s:[0xffd23a,0x2f9fff]}},
+ deco:{none:{n:'No extra decoration',cost:0},antlers:{n:'Engine Antlers',cost:600},star:{n:'Giant Star Topper',cost:800},bow:{n:'Huge Red Bow',cost:800},snowman:{n:'Snowman Mascot',cost:1000},horns:{n:'Krampus Trophy Horns',cost:null,how:'Defeat the Krampus King'},halo:{n:'Spirit Halo',cost:null,how:'Defeat the Blizzard Spirit'}},
+ fx:{none:{n:'Plain steam',cost:0},sparkle:{n:'Sparkle Trail',cost:1000},rainbow:{n:'Rainbow Smoke',cost:1200},hearts:{n:'Falling Presents',cost:1200},dragon:{n:'Dragon Frost Trail',cost:null,how:'Defeat the Snow Dragon'},aurora:{n:'Aurora Ribbon',cost:null,how:'Quest: Boss Hunter'}}};
+const KINDS={paint:'Colours',skin:'Skins',deco:'Christmas decorations',fx:'Effects'};
+const QUESTS=[
+ {id:'deliver100',n:'Gift Marathon',d:'Deliver 100 presents',stat:'presents',goal:100,coins:100,item:['paint','goldpaint']},
+ {id:'boss10',n:'Boss Hunter',d:'Defeat 10 bosses',stat:'bosses',goal:10,coins:150,item:['fx','aurora']},
+ {id:'km50',n:'The Long Journey',d:'Travel 50 km',stat:'km',goal:50,coins:200},
+ {id:'deliver500',n:'Sack Never Empty',d:'Deliver 500 presents',stat:'presents',goal:500,coins:350},
+ {id:'tunnel25',n:'Underground Express',d:'Ride through 25 tunnels',stat:'tunnels',goal:25,coins:60},
+ {id:'legend20',n:'Legend Collector',d:'Deliver 20 legendary presents',stat:'legend',goal:20,coins:80}];
+const ACHIEVEMENTS=[
+ {id:'first',n:'First Delivery',d:'Deliver your first present',test:s=>s.presents>=1},
+ {id:'driver',n:'Master Driver',d:'Win a night without derailing once',test:s=>s.cleanWins>=1},
+ {id:'gift',n:'Gift King',d:'Deliver 250 presents in total',test:s=>s.presents>=250},
+ {id:'explorer',n:'Explorer',d:'Find all 6 secret places on one map',test:s=>Object.values(s.secrets).some(a=>a.length>=6)},
+ {id:'hero',n:'Christmas Hero',d:'Save Christmas',test:s=>s.wins>=1},
+ {id:'worlds',n:'World Traveller',d:'Win on all four maps',test:s=>MAPS.every(m=>s.wonMaps.includes(m.id))},
+ {id:'slayer',n:'Monster Mash',d:'Throw snowballs through 200 monsters',test:s=>s.monsters>=200},
+ {id:'daily',n:'Festive Regular',d:'Win 3 daily events',test:s=>s.dailyWins>=3}];
+const freshStats=()=>({presents:0,legend:0,bosses:0,metres:0,tunnels:0,monsters:0,derails:0,nights:0,wins:0,cleanWins:0,dailyWins:0,secrets:{},wonMaps:[],seconds:0,bossKills:{}});
+const freshProfile=()=>({v:2,name:'Captain',coins:0,earned:0,stats:freshStats(),quests:[],ach:[],trains:['steam'],own:{paint:['classic'],skin:['plain'],deco:['none'],fx:['none']},train:'steam',equip:{paint:'classic',skin:'plain',deco:'none',fx:'none'},upgradeLog:{},boards:{score:[],time:[],boss:[]},run:null,vol:{music:true,sfx:true},dailyDone:'',campaign:{completed:[]}});
+let P=freshProfile(),saveWorks=true;
+function mergeProfile(o){const f=freshProfile();if(!o||o.v!==2)return f;return{...f,...o,stats:{...f.stats,...o.stats},own:{...f.own,...o.own},equip:{...f.equip,...o.equip},boards:{...f.boards,...o.boards},vol:{...f.vol,...o.vol},campaign:{...f.campaign,...(o.campaign||{}),completed:[...((o.campaign||{}).completed||[])]}}}
+function saveProfile(){try{localStorage.setItem('santaExpressV2',JSON.stringify(P));saveWorks=true}catch(e){saveWorks=false}}
+try{P=mergeProfile(JSON.parse(localStorage.getItem('santaExpressV2')))}catch(e){saveWorks=false}
+const stat=k=>k==='km'?P.stats.metres/1000:P.stats[k];
+let toasts=[];
+function toast(m){toasts.push({m,t:4.5});if(toasts.length>4)toasts.shift()}
+function addCoins(n){const exact=n*(TRAINS[(G&&G.train)||P.train].coins||1)*(G&&G.event==='double'?2:1)+(P.coinPart||0);n=Math.floor(exact);P.coinPart=exact-n;P.coins+=n;P.earned+=n;if(G)G.coins=(G.coins||0)+n}
+function unlock(kind,id){if(!P.own[kind].includes(id)){P.own[kind].push(id);toast(`🎁 Unlocked: ${ITEMS[kind][id].n}`)}}
+function checkProgress(){
+ for(const q of QUESTS)if(!P.quests.includes(q.id)&&stat(q.stat)>=q.goal){P.quests.push(q.id);P.coins+=q.coins;P.earned+=q.coins;toast(`📜 Quest complete: ${q.n}  +${q.coins} ❄️`);if(q.item)unlock(...q.item);SFX.level();saveProfile()}
+ for(const a of ACHIEVEMENTS)if(!P.ach.includes(a.id)&&a.test(P.stats)){P.ach.push(a.id);P.coins+=20;P.earned+=20;toast(`🏆 Achievement: ${a.n}  +20 ❄️`);SFX.level();saveProfile()}}
+function buyOrEquip(kind,id){
+ if(kind==='train'){const t=TRAINS[id];if(!P.trains.includes(id)){if(P.coins<t.cost)return false;P.coins-=t.cost;P.trains.push(id)}P.train=id}
+ else{const t=ITEMS[kind][id];if(!P.own[kind].includes(id)){if(t.cost===null||P.coins<t.cost)return false;P.coins-=t.cost;P.own[kind].push(id)}P.equip[kind]=id}
+ saveProfile();return true}
+/* ----- daily events: chosen from the calendar date, so they change at midnight ----- */
+const dayKey=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function dailyEvent(key=dayKey()){
+ const [y,m,d]=key.split('-').map(Number),day=Math.floor(Date.UTC(y,m-1,d)/864e5),type=['double','boss','map'][day%3],base=day%4;
+ return{key,day,type,base,n:{double:'💰 Double Rewards Day',boss:'🥜 Limited-Time Boss: Frost Nutcracker',map:'🌌 Special Map: Midnight Mystery Line'}[type],
+  d:{double:'Score and snowflakes are doubled.',boss:'A boss that only appears today arrives after 8 presents. Beat him for a big bonus.',map:"A new railway made for today's date, under the aurora, with extra legendary presents."}[type]}}
+function dailyMap(ev){const b=MAPS[ev.base];return{...b,id:'daily-'+ev.key,n:'🌌 Midnight Mystery Line',d:"Today's special railway",seed:1000+ev.day%100000,wave:.09,freq:1.2+(ev.day%7)*.25,spoke:[2,2],skew:[.3+(ev.day%5)*.04,.28],sky:[.05,.03,.15]}}
+const NUTCRACKER={at:8,k:'nutcracker',n:'THE FROST NUTCRACKER',hp:60,tip:'Today only! Dodge the marked walnut bombs.',limited:true};
+/* ----- leaderboards (this device) ----- */
+function addScore(board,entry,better){const a=P.boards[board];entry.name=P.name;entry.date=dayKey();a.push(entry);a.sort(better);a.splice(10);saveProfile();return a.includes(entry)}
+const clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+/* ----- hooks called by the game ----- */
+function onPresent(legend){P.stats.presents++;if(legend)P.stats.legend++;addCoins(legend?5:1);
+ if(G.done===NEED&&!G.free&&!G.t90){G.t90=G.t;if(addScore('time',{v:Math.round(G.t),map:MAP.n,mode:G.D.n,train:P.train},(a,b)=>a.v-b.v))toast(`⏱️ ${NEED} presents in ${clock(G.t)}: on the leaderboard!`)}
+ checkProgress()}
+function onBoss(b){const secs=Math.round(G.t-b.born);P.stats.bosses++;P.stats.bossKills[b.k]=(P.stats.bossKills[b.k]||0)+1;
+ const reward={krampus:['deco','horns'],titan:['paint','ice'],toy:['skin','toybox'],dragon:['fx','dragon'],spirit:['deco','halo']}[b.k];if(reward)unlock(...reward);
+ addCoins(b.limited?80:25);addScore('boss',{v:secs,boss:b.n,mode:G.D.n},(a,c)=>a.v-c.v);toast(`⚔️ ${b.n} beaten in ${clock(secs)}`);checkProgress();saveProfile()}
+function onFinish(win,total){
+ P.stats.nights++;P.run=null;
+ if(win){P.stats.wins++;if(!G.derails)P.stats.cleanWins++;if(!G.daily&&!P.stats.wonMaps.includes(MAP.id))P.stats.wonMaps.push(MAP.id);addCoins(100);if(G.daily){P.stats.dailyWins++;P.dailyDone=G.daily;addCoins(60)}}
+ const placed=addScore('score',{v:total,map:MAP.n,mode:G.D.n,won:win},(a,b)=>b.v-a.v);checkProgress();saveProfile();return placed}
+/* ----- saving a night in progress ----- */
+const RUN_KEYS=['t','hp','max','score','done','legend','spirit','level','points','up','rack','boost','bossIdx','clue','tut','weather','wT','coins','derails','event','daily','limited','t90','speed','h','campaign'];
+function saveRun(){
+ if(!G||G.over||G.free)return;const r={mode:G.mode,mapIndex,train:G.train,u:G.u,route:G.route.map(l=>[l.e.id,l.dir]),secrets:SECRETS.map(s=>!!s.found),
+  targets:houses.map((h,i)=>h.target&&!h.done?[i,h.gold?1:0]:null).filter(Boolean),delivered:houses.map((h,i)=>h.done?i:-1).filter(i=>i>=0)};
+ for(const k of RUN_KEYS)r[k]=G[k];if(r.wT>1e8)r.wT=-1;P.run=r;saveProfile()}
+function loadRun(){
+ const r=P.run;if(!r)return false;level=r.mode;
+ const ev=r.daily?dailyEvent(r.daily):null;
+ if(ev&&ev.type==='map')buildWorld(ev.base,dailyMap(ev));else if(MAP.id!==MAPS[r.mapIndex].id)buildWorld(r.mapIndex);
+ newGame(ev,r.train,r.campaign||null);for(const k of RUN_KEYS)if(r[k]!==undefined)G[k]=r[k];if(G.wT<0)G.wT=1e9;
+ for(const h of houses){h.done=false;h.target=false;h.gold=false}
+ for(const i of r.delivered)if(houses[i])houses[i].done=true;for(const [i,gold] of r.targets)if(houses[i]){houses[i].target=true;houses[i].gold=!!gold}
+ SECRETS.forEach((s,i)=>s.found=r.secrets[i]);
+ G.route=r.route.map(([id,dir])=>({e:EDGES[id],dir}));G.u=r.u;syncTrain();G.speed=0;G.bossWait=6;G.invul=4;G.msgs=[];say('Journey restored. All aboard!',4);return true}
+/* ---------- game ---------- */
+const menu=document.getElementById('menu');
+const NIGHT=1920,NEED=90;
+const UPGRADES={
+ rocket:['🚀 Rocket Engine','Much higher top speed and acceleration'],
+ plow:['❄️ Snow Plow','Smash snowdrifts and hold the rails on sharp bends'],
+ armor:['🧊 Ice Armor','Take 40% less damage'],
+ gold:['💰 Golden Cargo Wagon','Extra gold wagon, 32-gift rack, double delivery score'],
+ turbo:['🦌 Reindeer Turbo Boost','Reindeer pull the train: hold boost for a huge burst'],
+ reactor:['🔮 Magic Coal Reactor','Slow self-repair and much faster boost recharge'],
+ fortress:['🏰 Christmas Fortress Train','Auto-cannons, +60 max health (needs 3 other upgrades)']};
+const BOSSES=[
+ {at:15,k:'krampus',n:'KRAMPUS KING',hp:45,tip:'He hurls burning coal. Shoot it down!'},
+ {at:30,k:'titan',n:'ICE TITAN',hp:70,tip:'He stomps out ice rings. Keep your distance!'},
+ {at:45,k:'toy',n:'GIANT TOY MONSTER',hp:85,tip:'He throws toy blocks and sends wind-up minions.'},
+ {at:60,k:'dragon',n:'SNOW DRAGON',hp:100,tip:'It circles you and breathes frost that slows the train.'},
+ {at:75,k:'spirit',n:'THE BLIZZARD SPIRIT',hp:150,tip:'The final lock on Santa. Break it!'}];
+const WEATHER={clear:{n:'Clear night',fog:.0022,snow:150,wind:3},snow:{n:'Snowfall',fog:.0038,snow:700,wind:9},blizzard:{n:'BLIZZARD',fog:.0095,snow:1800,wind:45},aurora:{n:'Aurora',fog:.0020,snow:100,wind:2}};
+const LEVELS={cosy:{n:'🍪 Cosy',d:'Gentle monsters, longer night',dmg:.6,time:2520,foe:1.5,em:1.5},
+ classic:{n:'🎄 Classic',d:'The intended Christmas Eve',dmg:1.15,time:1920,foe:1,em:1},
+ blizzard:{n:'🥶 Blizzard',d:'Hard hits, shorter night, more emergencies',dmg:1.9,time:1500,foe:.65,em:.65}};
+let level='classic',nightLen=NIGHT,best={};try{best=JSON.parse(localStorage.getItem('santaBest'))||{}}catch(e){}
+const ROLES=['Driver','Engineer','Loader','Guard'];
+let G=null,mode='title',keys={},pressed={},mouse={x:640,y:300,down:false},T=0,human={Engineer:false,Loader:false,Guard:false},camMode=0;
+
+function newGame(ev=null,trainId,campaign=null){
+ for(const h of houses){h.done=false;h.target=false;h.gold=false}
+ SECRETS.forEach(s=>s.found=false);
+ nightLen=LEVELS[level].time;
+ const tid=trainId||P.train,TR=TRAINS[tid];
+ G={train:tid,coins:0,derails:0,saveT:10,event:ev?ev.type:null,daily:ev?ev.key:null,limited:ev&&ev.type==='boss'?1:0,born:0,booms:[],marks:[],puffs:[],puffT:0,wasUnder:false,t90:0,mode:level,D:LEVELS[level],campaign:campaign?{index:campaign.index}:null,tut:0,tutT:0,finale:0,t:0,day:0,x:0,z:0,h:0,route:[],u:0,sel:null,guide:null,guideT:0,bend:false,speed:0,hp:100,max:100,score:0,done:0,legend:0,spirit:0,level:1,points:0,up:{},
+  rack:20,loadT:0,boost:100,cool:0,dropCool:0,aim:0,trail:[],foes:[],shots:[],evil:[],gifts:[],bits:[],drifts:[],rings:[],
+  boss:null,bossIdx:0,bossWait:0,weather:'snow',wT:50,derail:0,fire:0,frozen:0,spill:0,emT:55,foeT:14,msgs:[],shake:0,invul:0,clue:[],free:false,turretT:0,over:false};
+ placeTrain(ADJ.central.find(o=>o.e.b==='r0_0'),130);
+ for(let i=0;i<70;i++){const d={};moveDrift(d);G.drifts.push(d)}
+ const home=TOWNS.reduce((a,b)=>Math.hypot(b.x,b.z-600)<Math.hypot(a.x,a.z-600)?b:a);
+ for(let i=0;i<36;i++)addTarget(i<6?home:null);
+ G.max+=TR.hp;G.hp=G.max;G.rack+=TR.rack;if(G.event==='map')G.weather='aurora';
+ say('Santa is missing! Ride the rails to a beam of light and deliver.',7);
+}
+function addTarget(town){const c=houses.filter(h=>!h.done&&!h.target&&(!town||h.town===town));const h=c.length?pick(c):null;
+ if(!h){houses.filter(h=>h.done).forEach(h=>h.done=false);return}h.target=true;h.gold=Math.random()<(G&&G.event==='map'?.25:.1)}
+function say(m,t=4){if(!G)return;G.msgs.push({m,t});if(G.msgs.length>3)G.msgs.shift()}
+function campaignEvent(event,amount=1){
+ if(!G||!G.campaign)return;const ci=G.campaign.index,defs=CHAPTER_MISSIONS[ci];
+ G.campaign.missions=G.campaign.missions||{};G.campaign.claimed=G.campaign.claimed||[];
+ for(const q of defs.items){if(q.event!==event||G.campaign.claimed.includes(q.id))continue;
+  const before=G.campaign.missions[q.id]||0,after=Math.min(q.goal,before+amount);G.campaign.missions[q.id]=after;
+  if(after>before)say(`🎯 ${q.label}: ${after}/${q.goal}`,3);
+  if(after>=q.goal){G.campaign.claimed.push(q.id);addCoins(q.reward);G.score+=q.reward*10;spirit(35);say(`🏅 MISSION COMPLETE: ${q.label} · +${q.reward} ❄️`,6);SFX.level()}
+ }
+ if(defs.items.every(q=>G.campaign.claimed.includes(q.id))&&!G.campaign.prizeClaimed){G.campaign.prizeClaimed=true;unlock(defs.prize[0],defs.prize[1]);addCoins(200);say(`🎁 CHAPTER MASTER: ${defs.prizeName} unlocked + 200 ❄️`,7);SFX.level()}
+ saveRun();
+}
+function hurt(n){if(G.over||G.invul>0)return;G.hp-=n*G.D.dmg*(G.up.armor?.6:1);G.shake=.35;SFX.hurt()}
+function burst(x,y,z,col,n=14,s=12){for(let i=0;i<n&&G.bits.length<350;i++)G.bits.push({x,y,z,vx:rnd(-s,s),vy:rnd(2,s*1.4),vz:rnd(-s,s),l:rnd(.5,1.2),col,s:rnd(.3,.8)})}
+function spirit(n){G.spirit+=n*100/(100+G.level*22);while(G.spirit>=100){G.spirit-=100;G.level++;G.hp=Math.min(G.max,G.hp+15);SFX.level();
+ if(Object.keys(G.up).length<7){G.points++;say(`Christmas Spirit level ${G.level}! Press U to fit an upgrade.`,5)}else say(`Christmas Spirit level ${G.level}!`)}}
+const canBuy=k=>!G.up[k]&&(k!=='fortress'||Object.keys(G.up).length>=3);
+function buy(k){if(!canBuy(k)||G.points<1)return;G.points--;G.up[k]=true;P.upgradeLog[k]=(P.upgradeLog[k]||0)+1;if(k==='fortress'){G.max+=60;G.hp+=60}say(UPGRADES[k][0]+' fitted!');SFX.level()}
+
+/* the guided house is the target with the shortest way there by rail */
+function railTarget(){const R=exploreRails(curLeg(),G.u);let best=null,bh=null;for(const h of houses)if(h.target&&!h.done){const r=routeTo(R,h.spots||(h.spots=spotsNear(h.x,h.z,32)));if(r&&(!best||r.d<best.d)){best=r;bh=h}}return best?{d:best.d,h:bh,legs:routeLegs(R,best)}:null}
+const nearestTarget=()=>{let b=null,bd=1e9;for(const h of houses)if(h.target&&!h.done){const d=dist(h.x,h.z,G.x,G.z);if(d<bd){bd=d;b=h}}return[b,bd]};
+const RANGE=34;
+function deliver(){
+ if(G.dropCool>0||G.derail>0)return;G.dropCool=.35;
+ const [h,d]=nearestTarget();
+ if(!h||d>RANGE){say('Too far! Get closer to a beam of light.',2);return}
+ if(G.rack<1){say(human.Loader?'Rack empty! Loader, hold G!':'Rack empty! The elves are loading.',2);return}
+ G.rack--;h.done=true;h.target=false;G.gifts.push({h,t:0,x:G.x,z:G.z,gold:h.gold});SFX.shot();addTarget(Math.random()<.5?h.town:null);
+}
+function landed(p){
+ const legend=p.gold;G.done++;G.score+=Math.round((legend?750:150)*(G.up.gold?2:1)*TRAINS[G.train].score*(G.event==='double'?2:1));burst(p.h.x,p.h.top,p.h.z,legend?0xffd700:0x66ff99,28);SFX.deliver();
+ campaignEvent('deliver');
+ if(legend){G.legend++;campaignEvent('legend');G.hp=Math.min(G.max,G.hp+25);G.boost=100;say('★ LEGENDARY PRESENT delivered! ★',4)}
+ spirit(legend?45:17);onPresent(legend);
+ if(G.done===NEED&&G.bossIdx<5)say('Enough presents! Now defeat the remaining bosses.',5);
+}
+function boom(x,y,z,col,size=8){if(G.booms.length<24)G.booms.push({x,y,z,col,size,t:0});burst(x,y,z,col,16,size*2);SFX.boom();if(dist(x,z,G.x,G.z)<30)G.shake=Math.max(G.shake,.25)}
+/* the limited-time boss jumps the queue; the others follow the delivery milestones */
+function nextBoss(){if(G.limited===1&&G.done>=NUTCRACKER.at)return NUTCRACKER;if(G.bossIdx<5&&G.done>=BOSSES[G.bossIdx].at)return BOSSES[G.bossIdx];return null}
+function spawnBoss(d=BOSSES[G.bossIdx]){
+ G.boss={...d,max:d.hp,x:G.x+Math.sin(G.h)*70,z:G.z+Math.cos(G.h)*70,y:8,atk:3,a:0,age:0,hurtT:0,phase:1,shield:0,special:7,born:G.t};
+ say(`${d.n} appears! ${d.tip}`,6);SFX.boss();if(d.k==='spirit'){G.weather='blizzard';G.wT=1e9}}
+function bossDead(){const b=G.boss;for(let i=0;i<5;i++)boom(b.x+rnd(-8,8),b.y+rnd(-4,8),b.z+rnd(-8,8),pick(LC),rnd(7,14));burst(b.x,10,b.z,0xffd23a,90,26);G.score+=(b.limited?5000:2000)*(G.event==='double'?2:1);G.boss=null;G.bossWait=12;G.evil=[];G.rings=[];G.marks=[];
+ campaignEvent('boss');G.hp=Math.min(G.max,G.hp+35);G.boost=100;onBoss(b);
+ if(b.limited){G.limited=2;G.legend++;say(`${b.n} cracked! Limited-time bonus earned.`,6)}else{G.bossIdx++;say(`${b.n} defeated! Lock ${G.bossIdx} of 5 broken.`,6)}
+ spirit(100);if(b.k==='spirit'){G.weather='aurora';G.wT=60}}
+function emergency(){
+ const k=pick(['fire','frozen','spill']);
+ if(k==='fire'){G.fire=100;say('🔥 EMERGENCY: Boiler fire! Hold repair!',5)}
+ if(k==='frozen'){G.frozen=100;say('🧊 EMERGENCY: Frozen wheels! Hold repair to thaw.',5)}
+ if(k==='spill'){G.spill=1;G.rack=0;say('🎁 EMERGENCY: Gifts tumbled! Reload the rack.',5)}
+ SFX.boss();
+}
+function derail(why){if(G.derail>0||G.invul>0)return;G.derails++;P.stats.derails++;boom(G.x,G.y+3,G.z,0xffb347,9);G.derail=100;G.speed=0;hurt(14);say(`💥 DERAILED ${why}! Hold repair to get back on track.`,5)}
+
+function ctl(){ /* one input frame shared by solo and co-op */
+ const co=human.Guard,k=keys;
+ return{
+  gas:k.KeyW||(!co&&k.ArrowUp)||k.tGas, brake:k.KeyS||(!co&&k.ArrowDown)||k.tBrake,
+  left:k.KeyA||(!co&&k.ArrowLeft)||k.tLeft, right:k.KeyD||(!co&&k.ArrowRight)||k.tRight,
+  boost:k.ShiftLeft||k.tBoost, repair:(human.Engineer?k.KeyF:(k.KeyR||k.KeyF))||k.tFix,
+  load:k.KeyG, aimL:co&&k.ArrowLeft, aimR:co&&k.ArrowRight, fire:(co&&(k.ArrowUp||k.Enter))||(!co&&mouse.down)||k.tFire};
+}
+function targets(){if(G.under)return[];const a=G.foes.map(f=>({x:f.x,y:f.y,z:f.z,r:2.6,o:f,t:'foe'}));for(const e of G.evil)a.push({x:e.x,y:e.y,z:e.z,r:2.2,o:e,t:'evil'});
+ if(G.boss)a.push({x:G.boss.x,y:G.boss.y,z:G.boss.z,r:7.5,o:G.boss,t:'boss'});return a}
+function fireAt(tx,ty,tz){const y=7+G.y,dx=tx-G.x,dy=ty-y,dz=tz-G.z,l=Math.hypot(dx,dy,dz)||1,v=150;G.shots.push({x:G.x,y,z:G.z,vx:dx/l*v,vy:dy/l*v,vz:dz/l*v,l:1.4})}
+function nearestFoe(max,cone){let b=null,bd=max;for(const t of targets()){const d=dist(t.x,t.z,G.x,G.z);if(d>=bd)continue;
+ if(cone!==undefined){let a=Math.atan2(t.x-G.x,t.z-G.z)-cone;a=Math.atan2(Math.sin(a),Math.cos(a));if(Math.abs(a)>.35)continue}b=t;bd=d}return b}
+function shootInput(){
+ if(G.cool>0)return;G.cool=Math.max(.13,.34-G.level*.018);SFX.shot();
+ if(human.Guard){const a=G.h+G.aim,t=nearestFoe(130,a);if(t)fireAt(t.x,t.y,t.z);else fireAt(G.x+Math.sin(a)*50,7,G.z+Math.cos(a)*50);return}
+ /* mouse aim with assist: snap to the target nearest the cursor */
+ let best=null,bd=90;for(const t of targets()){const s=project(t.x,t.y,t.z);if(!s||dist(t.x,t.z,G.x,G.z)>180)continue;const d=dist(s[0],s[1],mouse.x,mouse.y)-(t.t==='boss'?50:0);if(d<bd){bd=d;best=t}}
+ if(keys.tFire&&!best)best=nearestFoe(140);
+ if(best)fireAt(best.x,best.y,best.z);else{const a=G.h-(mouse.x-640)/640*.9;fireAt(G.x+Math.sin(a)*60,Math.max(1,7+(330-mouse.y)*.08),G.z+Math.cos(a)*60)}
+}
+
+const PHASE_NAMES={krampus:['','Coal Fan','Rampage Leap'],titan:['','Double Quake','Meteor Hail'],toy:['','Wind-up Army','Block Storm'],dragon:['','Frost Breath','Sky Dive'],spirit:['','Ice Vortex','Final Fury'],nutcracker:['','Walnut Barrage','Marching Order']};
+/* a glowing ring on the ground warns where something heavy will land: brake or boost out of it */
+function mark(d,delay,col,dmg){const p=onTrail(-d);G.marks.push({x:p.x,y:p.y,z:p.z,t:delay,max:delay,col,dmg,r:8})}
+function updateBoss(dt){
+ const b=G.boss;b.age+=dt;b.atk-=dt;b.hurtT-=dt;b.shield-=dt;b.special-=dt;
+ const phase=b.hp<=b.max/3?3:b.hp<=b.max*2/3?2:1;
+ if(phase>b.phase){b.phase=phase;b.shield=2.5;b.atk=2.8;b.special=4;SFX.phase();boom(b.x,b.y,b.z,0xff4477,16);G.evil=[];say(`PHASE ${phase}: ${PHASE_NAMES[b.k][phase-1]}! ${b.n} is shielded for a moment.`,4)}
+ const dx=G.x-b.x,dz=G.z-b.z,d=Math.hypot(dx,dz)||1,rage=[1,1,.85,.72][b.phase],p2=b.phase>1,p3=b.phase>2;
+ const go=(tx,tz,v)=>{const ex=tx-b.x,ez=tz-b.z,l=Math.hypot(ex,ez)||1,s=Math.min(l,v*dt);b.x+=ex/l*s;b.z+=ez/l*s};
+ const lob=(col,size,dmg,spread=5,t=1.7,side=0)=>{const px=G.x+Math.sin(G.h)*G.speed*t*.95+Math.cos(G.h)*side+rnd(-spread,spread),pz=G.z+Math.cos(G.h)*G.speed*t*.95-Math.sin(G.h)*side+rnd(-spread,spread);
+  G.evil.push({x:b.x,y:b.y+4,z:b.z,vx:(px-b.x)/t,vz:(pz-b.z)/t,vy:(2-b.y-4)/t+15*t,l:t,col,size,dmg})};
+ const minions=(n,k)=>{for(let i=0;i<n&&G.foes.length<8;i++)G.foes.push({x:b.x+rnd(-8,8),y:6,z:b.z+rnd(-8,8),hp:1,bite:1,k})};
+ const ring=()=>{G.rings.push({x:b.x,z:b.z,r:3,hit:false});SFX.boss()};
+ if(d>170){b.x=G.x+Math.sin(G.h)*80;b.z=G.z+Math.cos(G.h)*80;burst(b.x,8,b.z,0xaaddff,30)}
+ const fire=b.atk<=0,sp=b.special<=0;
+ if(b.k==='krampus'){b.y=11+Math.abs(Math.sin(b.age*(p3?5:3)))*(p3?13:7);if(d>45)go(G.x,G.z,p3?32:24);
+  if(fire){if(p2)for(let i=-1;i<=2;i++)lob(0x222222,2.2,6,2,1.7,i*11-5);else lob(0x222222,2.4,9,3);b.atk=(p2?2.6:1.9)*rage}
+  if(p3&&sp){say('⚠️ KRAMPUS: COAL STORM! Brake or boost through the gaps!',3);ring();mark(40,2.4,0xff5533,10);for(let i=-2;i<=2;i++)lob(0x222222,2.4,7,2,1.8,i*10);b.special=6}}
+ if(b.k==='titan'){b.y=12;if(d>40)go(G.x,G.z,17);if(fire){ring();if(p2)b.echo=.8;b.atk=4*rage}
+  if(b.echo>0){b.echo-=dt;if(b.echo<=0)ring()}
+  if(p3&&sp){say('⚠️ ICE TITAN: METEOR HAIL! Watch the marked track!',3);for(let i=0;i<5;i++)mark(12+i*22,2.2+i*.22,0x9fe8ff,9);b.special=7}}
+ if(b.k==='toy'){b.y=10;if(d>50)go(G.x,G.z,20);if(fire){for(let i=0;i<2;i++)lob(pick(LC),2.6,6,12);if(Math.random()<.3)minions(1,'toy');b.atk=2.4*rage}
+  if(p2&&sp){if(p3)say('⚠️ TOY MONSTER: BLOCK STORM! Clear the wind-up army!',3);minions(p3?4:2,'toy');if(p3)for(let i=0;i<9;i++)lob(LC[i%5],2.2,4,3,1.5+i*.16,Math.sin(i*1.8)*16);b.special=p3?8:7}}
+ if(b.k==='dragon'){b.a+=dt*(p3?.8:.45);go(G.x+Math.sin(b.a)*42,G.z+Math.cos(b.a)*42,p3?68:48);b.y=16+Math.sin(b.age*2)*5;
+  if(fire){for(let i=0;i<3;i++)lob(0x99eeff,1.8,4,9);b.atk=2.2*rage}
+  if(p2&&sp){if(p3)say('⚠️ SNOW DRAGON: SKY DIVE! Keep moving!',3);b.breath=1.6;b.special=p3?6:7;if(p3){mark(24,2.2,0x66ccff,12);mark(48,2.5,0x66ccff,12);mark(72,2.8,0x66ccff,12)}}
+  if(b.breath>0){b.breath-=dt;b.puff=(b.puff||0)-dt;if(b.puff<=0){b.puff=.2;lob(0x99eeff,1.5,2,3,1.1)}}}
+ if(b.k==='spirit'){b.a-=dt*.35;go(G.x+Math.sin(b.a)*38,G.z+Math.cos(b.a)*38,45);b.y=15+Math.sin(b.age*1.6)*4;
+  if(fire){const q=Math.random();if(q<.45)for(let i=0;i<3;i++)lob(0xcfefff,2,5,10);else if(q<.75)ring();else minions(2);b.atk=2.3*rage}
+  if(p2&&sp){if(p3)say('⚠️ BLIZZARD SPIRIT: FINAL FURY! Escape the frozen circle!',3);for(let i=0;i<(p3?6:2);i++)mark(12+i*19,2+i*.25,0xcdf6ff,9);if(p3){ring();minions(3)}b.special=p3?6:8}}
+ if(b.k==='nutcracker'){b.y=11+Math.abs(Math.sin(b.age*4))*2;if(d>42)go(G.x,G.z,22);if(fire){lob(0x9a6a35,3,8,4);b.atk=2*rage}
+  if(sp){for(let i=0;i<b.phase;i++)mark(22+i*28,2.2+i*.4,0xffb347,9);if(p3)minions(2,'toy');b.special=6.5}}
+}
+
+/* put the engine u units along a leg, with track history behind it for the wagons */
+function placeTrain(leg,u){G.route=[leg];G.u=u;G.sel=null;needHistory();syncTrain()}
+function previousLeg(l){const back={e:l.e,dir:-l.dir},o=exits(back),p=o[straightest(o)];return{e:p.e,dir:-p.dir}}
+function needHistory(){let have=G.u;for(let i=0;i<G.route.length-1;i++)have+=G.route[i].e.len;while(have<150){const p=previousLeg(G.route[0]);G.route.unshift(p);have+=p.e.len}
+ while(G.route.length>2&&have-G.route[0].e.len>320){have-=G.route[0].e.len;G.route.shift()}}
+const curLeg=()=>G.route[G.route.length-1];
+function syncTrain(){const p=legPos(curLeg(),G.u);G.x=p.x;G.z=p.z;G.h=p.h;G.y=p.y;G.under=p.y<-9}
+function nextExits(){return exits(curLeg())}
+const selected=o=>G.sel===null?straightest(o):clamp(G.sel,0,o.length-1);
+function setSwitch(step){if(!G||mode!=='play')return;const o=nextExits();if(o.length<2)return;G.sel=clamp(selected(o)+step,0,o.length-1);tone(step<0?420:520,.07,'square',.06)}
+function moveTrain(d){
+ G.u+=d;
+ while(G.u>curLeg().e.len){const o=nextExits(),p=o[selected(o)];G.u-=curLeg().e.len;G.route.push({e:p.e,dir:p.dir});G.sel=null;G.guideT=0}
+ while(G.u<0){if(G.route.length<2)G.route.unshift(previousLeg(G.route[0]));G.route.pop();G.u+=curLeg().e.len;G.sel=null;G.guideT=0}
+ needHistory();syncTrain()}
+/* how sharply the line bends just ahead (radians over 24 units) */
+function bendAhead(){const l=curLeg(),a=Math.min(l.e.len,G.u+8),b=Math.min(l.e.len,G.u+32);return Math.abs(angleDiff(legPos(l,b).h,legPos(l,a).h))}
+function bendNow(){const l=curLeg();return Math.abs(angleDiff(legPos(l,Math.min(l.e.len,G.u+12)).h,legPos(l,Math.max(0,G.u-12)).h))}
+function moveDrift(q){for(let i=0;i<60;i++){const e=pick(EDGES),s=rnd(60,e.len-60),p=legPos({e,dir:1},s);
+  if(p.y>-.1&&(!e.tun||s<e.tun[0]-40||s>e.tun[1]+40)&&TOWNS.every(t=>dist(p.x,p.z,t.x,t.z)>150)&&dist(p.x,p.z,G.x,G.z)>200){q.x=p.x;q.z=p.z;q.h=p.h;return}}q.x=q.z=99999;q.h=0}
+/* metres of rail to the next snowdrift on the chosen line */
+function driftAhead(){for(let d=15;d<110;d+=5){const p=onTrail(-d);if(G.drifts.some(q=>Math.abs(q.x-p.x)<5&&Math.abs(q.z-p.z)<5))return d}return 0}
+function updateGuide(){G.guide=railTarget()}
+function update(dt){
+ const c=ctl();G.t+=dt;G.day+=dt;
+ for(const k of ['cool','dropCool','shake','invul','bossWait'])G[k]-=dt;
+ G.msgs.forEach(m=>m.t-=dt);G.msgs=G.msgs.filter(m=>m.t>0);
+ if(G.tut<TIPS.length){G.tutT+=dt;if(G.tutT>1.5&&TIPS[G.tut][1]()){G.tut++;G.tutT=0}}
+ /* weather */
+ G.wT-=dt;if(G.wT<=0){const w=pick(['clear','snow','snow','blizzard','aurora'].filter(w=>w!==G.weather));G.weather=w;G.wT=w==='blizzard'?32:rnd(40,70);say('Weather: '+WEATHER[w].n,3)}
+ /* emergencies and repairs */
+ G.emT-=dt;if(G.emT<=0){if(!G.fire&&!G.frozen&&!G.derail)emergency();G.emT=rnd(55,90)*G.D.em}
+ if(G.fire>0)hurt_dot(2.2*dt);
+ let fixing=c.repair;
+ if(!human.Engineer&&!fixing){ /* elf engineer helps slowly in solo */
+  for(const k of ['fire','frozen','derail'])if(G[k]>0)G[k]=Math.max(0,G[k]-5*dt);}
+ if(fixing){const k=['derail','fire','frozen'].find(k=>G[k]>0);
+  if(k){G[k]=Math.max(0,G[k]-(k==='derail'?34:40)*dt);if(!G[k]){say(k==='derail'?'Back on the rails!':'Emergency fixed!',2);if(k==='derail')G.invul=3;spirit(8)}}
+  else G.hp=Math.min(G.max,G.hp+(human.Engineer?9:7)*dt)}
+ if(G.up.reactor)G.hp=Math.min(G.max,G.hp+1.2*dt);
+ /* loader */
+ const cap=(G.up.gold?32:20)+TRAINS[G.train].rack;G.loadT-=dt;
+ if(G.rack<cap&&G.loadT<=0&&(human.Loader?c.load:true)){G.rack++;G.loadT=human.Loader?.18:(G.spill?.5:1);if(G.rack>=8)G.spill=0}
+ /* driving */
+ let top=(G.up.rocket?56:40)*TRAINS[G.train].top;
+ const boosting=c.boost&&G.boost>1;
+ G.boosting=boosting;
+ if(boosting){top*=G.up.turbo?1.75:1.3;G.boost-=(G.up.turbo?22:34)*dt;if(!G.wasBoost)SFX.boost()}else G.boost=Math.min(100,G.boost+(G.up.reactor?20:7)*TRAINS[G.train].boost*dt);
+ G.wasBoost=boosting;
+ if(G.frozen>0)top*=.35;if(fixing&&!human.Engineer)top*=.55;if(G.weather==='blizzard'&&!G.up.plow)top*=.85;
+ if(G.derail>0)top=0;
+ if(c.gas||boosting)G.speed+=(G.up.rocket?27:18)*dt*(boosting?2:1);else G.speed-=3*dt;
+ if(c.brake)G.speed-=32*dt;
+ if(G.speed>top)G.speed=Math.max(top,G.speed-30*dt);
+ G.speed=Math.max(G.speed,c.brake&&G.speed<=0?-8:0);
+ if(c.brake&&G.speed<=.1&&G.derail<=0)G.speed=-8;
+ moveTrain(G.speed*dt);P.stats.metres+=Math.abs(G.speed*dt);P.stats.seconds+=dt;
+ G.saveT-=dt;if(G.saveT<=0){G.saveT=10;checkProgress();saveRun()}
+ G.guideT-=dt;if(G.guideT<=0){G.guideT=.7;updateGuide()}
+ /* real railway rule: take sharp bends too fast and the train jumps the rails */
+ const bend=bendAhead();G.bend=bend>.3;
+ if(G.speed>44&&bendNow()>.3&&!G.up.plow)derail('on a sharp bend');
+ const nx=G.x+Math.sin(G.h)*5,nz=G.z+Math.cos(G.h)*5;
+ for(const q of G.drifts){if(!G.under&&dist(nx,nz,q.x,q.z)<5){burst(q.x,2,q.z,0xffffff,25);
+   if(G.up.plow)G.score+=50;else if(G.speed>25)derail('in a snowdrift');else G.speed*=.5;
+   moveDrift(q)}}
+ /* secrets */
+ for(const s of SECRETS)if(!s.found&&!G.under&&dist(G.x,G.z,s.x,s.z)<52){s.found=true;G.clue.push(s.clue);{const a=P.stats.secrets[MAP.id]||(P.stats.secrets[MAP.id]=[]);if(!a.includes(s.k))a.push(s.k)}addCoins(25);campaignEvent('secret');checkProgress();G.score+=1500;G.legend++;G.rack=cap;G.hp=G.max;say(`🔍 SECRET FOUND: ${s.n}. ${s.clue}`,9);say('✨ Explorer bonus: +25 snowflakes, full repairs and a legendary boost!',5);spirit(100);burst(s.x,14,s.z,0xffd700,70,24)}
+ /* gifts in flight */
+ for(const p of G.gifts){p.t+=dt*1.5;if(p.t>=1)landed(p)}G.gifts=G.gifts.filter(p=>p.t<1);
+ /* monsters */
+ if(G.under&&!G.wasUnder){P.stats.tunnels++;campaignEvent('tunnel');checkProgress();say('🚇 Into the tunnel! Monsters cannot follow you down here.',3);SFX.whistle()}G.wasUnder=G.under;
+ const inTown=TOWNS.some(t=>dist(G.x,G.z,t.x,t.z)<45);
+ G.foeT-=dt;if(G.foeT<=0&&!G.free&&!G.under){if(G.foes.length<5&&!G.boss){const n=1+(G.bossIdx>1);for(let i=0;i<n;i++){const a=G.h+rnd(-2,2);G.foes.push({x:G.x+Math.sin(a)*80,y:7,z:G.z+Math.cos(a)*80,hp:1,bite:1})}}G.foeT=(rnd(7,12)-G.bossIdx*.6)*G.D.foe}
+ for(const f of G.foes){const ex=G.x-f.x,ez=G.z-f.z,d=Math.hypot(ex,ez)||1;if(G.under){}else if(d>5){const v=Math.min(d>40?38:22,d/dt);f.x+=ex/d*v*dt;f.z+=ez/d*v*dt}else{f.bite-=dt;if(f.bite<=0){hurt(4);f.bite=1.4}}
+  f.y+=((f.k==='toy'?2.5:5+Math.sin(G.t*5+f.x)*1.5)-f.y)*dt*2}
+ /* boss */
+ if(!G.boss&&!G.free&&!G.under&&G.bossWait<=0&&nextBoss())spawnBoss(nextBoss());
+ if(G.boss&&!G.under)updateBoss(dt);
+ if(G.under){G.evil=[];G.rings=[];G.marks=[];G.foes=G.foes.filter(f=>dist(f.x,f.z,G.x,G.z)<60)}
+ for(const e of G.evil){e.vy-=30*dt;e.x+=e.vx*dt;e.y+=e.vy*dt;e.z+=e.vz*dt;e.l-=dt;if(e.l<=0&&!e.dead){e.dead=true;boom(e.x,2,e.z,e.col===0x222222?0xff7a1f:e.col,e.size*2);if(dist(e.x,e.z,G.x,G.z)<9){hurt(e.dmg);if(e.col===0x99eeff)G.speed*=.6}}}
+  for(const m of G.marks){m.t-=dt;if(m.t<=0){boom(m.x,m.y+2,m.z,m.col,12);if(!G.under&&[0,12,24,40,60,80].some(k=>{const q=onTrail(k);return dist(q.x,q.z,m.x,m.z)<m.r}))hurt(m.dmg)}}G.marks=G.marks.filter(m=>m.t>0);
+ for(const r of G.rings){r.r+=30*dt;if(!r.hit&&Math.abs(dist(r.x,r.z,G.x,G.z)-r.r)<3){r.hit=true;hurt(10);G.speed*=.7}}
+ G.rings=G.rings.filter(r=>r.r<65);
+ /* cannons */
+ if(c.aimL)G.aim+=2.4*dt;if(c.aimR)G.aim-=2.4*dt;
+ if(c.fire)shootInput();
+ G.turretT-=dt;if(G.turretT<=0){const t=nearestFoe(80);
+  if(G.up.fortress&&t){fireAt(t.x,t.y,t.z);G.turretT=.45}else if(!human.Guard&&t&&t.t!=='boss'&&dist(t.x,t.z,G.x,G.z)<28){fireAt(t.x,t.y,t.z);G.turretT=1.6 /* elf guard */}}
+ for(const s of G.shots){for(let i=0;i<4&&s.l>0;i++){s.x+=s.vx*dt/4;s.y+=s.vy*dt/4;s.z+=s.vz*dt/4;
+   for(const t of targets()){if(t.o.dead||(t.t==='foe'&&t.o.hp<=0))continue;if(Math.hypot(t.x-s.x,t.y-s.y,t.z-s.z)<t.r){s.l=0;SFX.hit();burst(s.x,s.y,s.z,0xffffff,6,7);
+     if(t.t==='foe'){t.o.hp=0;P.stats.monsters++;G.score+=60;spirit(5);burst(t.x,t.y,t.z,0x66bbff,12)}else if(t.t==='evil'){t.o.dead=true;G.score+=30}else{if(!(t.o.shield>0)){t.o.hp--;t.o.hurtT=.1;G.score+=20}}break}}
+   if(s.y<0)s.l=0}s.l-=dt}
+ G.shots=G.shots.filter(s=>s.l>0);G.foes=G.foes.filter(f=>f.hp>0);G.evil=G.evil.filter(e=>!e.dead);
+ if(G.boss&&G.boss.hp<=0)bossDead();
+ for(const p of G.bits){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=22*dt;p.l-=dt}G.bits=G.bits.filter(p=>p.l>0);
+ for(const q of G.booms)q.t+=dt;G.booms=G.booms.filter(q=>q.t<.7);
+ /* snow thrown up behind the engine and the last carriage */
+ G.puffT-=dt;if(G.speed>6&&!G.under&&G.puffT<=0){G.puffT=.07;const cars=onTrail(95),front=onTrail(-4),side=Math.random()<.5?1:-1;
+  for(const [p,k] of [[front,G.speed/40],[cars,G.speed/55]])if(p.y>-.2&&G.puffs.length<70)G.puffs.push({x:p.x+Math.cos(p.h)*side*3.4,y:.6,z:p.z-Math.sin(p.h)*side*3.4,vx:Math.cos(p.h)*side*rnd(3,8),vy:rnd(1.5,4),vz:-Math.sin(p.h)*side*rnd(3,8),l:1,s:rnd(.8,1.7)*Math.min(1.3,k+.3)})}
+ for(const p of G.puffs){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=4*dt;p.l-=dt*1.1}G.puffs=G.puffs.filter(p=>p.l>0);
+ /* end conditions */
+ if(G.free){G.hp=Math.max(G.hp,30);return}
+ if(G.hp<=0)finish(false,'The Santa Express was wrecked. Keep an Engineer on repairs!');
+ else if(G.bossIdx>=5&&G.done>=NEED)startFinale();
+ else if(G.t>=nightLen)finish(false,`Sunrise came with ${G.done}/${NEED} presents delivered and ${G.bossIdx}/5 bosses defeated.`);
+}
+function hurt_dot(n){G.hp-=n*G.D.dmg*(G.up.armor?.6:1)}
+
+const TIPS=[
+ ['Hold W (or ▲) to drive. The train follows the rails.',()=>Math.abs(G.speed)>10],
+ ['At junctions press A or D to set the points. ★ marks the way to your delivery.',()=>{const[h,d]=nearestTarget();return h&&d<RANGE||G.done>0}],
+ ['Press Space (or 🎁) to deliver your first present.',()=>G.done>0],
+ ['Monsters ahead? Hold the mouse button (or ❄️) to throw snowballs.',()=>G.tutT>9],
+ ['Hold R (or 🔧) to repair. Fill Christmas Spirit, then press U to upgrade.',()=>G.tutT>9]];
+/* ---------- menus ---------- */
+function screen(html,cls=''){menu.className=cls;menu.innerHTML=html}
+function btn(label,fn,cls=''){const b=document.createElement('button');b.innerHTML=label;b.className=cls;b.onclick=()=>{audioOn();fn()};menu.appendChild(b)}
+function resume(){menu.className='hide';mode='play';keys={};mouse.down=false}
+function crew(){screen(`<h2>Crew setup (one shared keyboard)</h2><p>Player 1 always drives. Tick a role for a friend to take it over. Unticked roles are handled by Player 1 or helper elves.</p>`);
+ const info={Engineer:'Hold F to repair, fight fires, thaw wheels and re-rail',Loader:'Hold G to load gifts, press H to deliver',Guard:'← → turn the cannon, ↑ or Enter to fire'};
+ for(const r in info)btn(`${human[r]?'✅':'⬜'} ${r}: ${info[r]}`,()=>{human[r]=!human[r];crew()},'wide');
+ btn('Done',title)}
+function help(back){screen(`<h2>How to play</h2><table>
+<tr><th>Driver</th><td>W / S speed and brake (hold S when stopped to reverse), Shift boost. The train runs on the rails. Before a junction, tap A or D to choose the left or right line. ★ shows the way to the nearest delivery. Arrows also work unless a friend is Guard.</td></tr>
+<tr><th>Deliver</th><td>Get close to a beam of light and press Space (or H). Gold beams are legendary.</td></tr>
+<tr><th>Fight</th><td>Hold the mouse button and aim at monsters. Aim assist is on.</td></tr>
+<tr><th>Repair</th><td>Hold R (or F). Fixes derailments, fires, frozen wheels and damage.</td></tr>
+<tr><th>Upgrade</th><td>Fill Christmas Spirit, then press U.</td></tr>
+<tr><th>Bosses</th><td>Each has 3 phases. A glowing ring on the ground means something is about to land: brake or boost away.</td></tr>
+<tr><th>Other</th><td>T whistle, N big map, C camera (4 views), M sound, P or Esc pause</td></tr></table>
+<p>Bosses arrive after 15, 30, 45, 60 and 75 presents. Dive into a tunnel to escape monsters. Until you have the Snow Plow, slow down for snowdrifts on the line and brake before sharp bends. Explore for 6 hidden places.</p>`);btn('Back',back)}
+function pause(){if(mode!=='play')return;mode='pause';saveRun();screen(`<h2>Paused</h2><p>${G.clue.length?'<b>Clues about Santa</b><br>'+G.clue.join('<br>'):'No clues yet. Search the wilderness for secret places.'}</p>`);btn('Resume',resume);btn('How to play',()=>help(()=>{mode='play';pause()}),'alt');btn('💾 Save & quit to title',()=>{saveRun();title()},'alt')}
+function shop(){if(mode!=='play'&&mode!=='shop')return;mode='shop';saveRun();screen(`<h2>Train workshop</h2><p>Upgrade points: <b>${G.points}</b>. Fill Christmas Spirit to earn more. The clock is paused.</p>`);
+ for(const k in UPGRADES){const[n,d]=UPGRADES[k];btn(`${G.up[k]?'✅ ':''}${n}<span>${d}</span>`,()=>{buy(k);shop()},'wide'+(G.up[k]||!canBuy(k)||!G.points?' off':''))}
+ btn('Back to the train',resume)}
+function startFinale(){mode='finale';G.over=true;G.finale=0;G.foes=[];G.evil=[];G.rings=[];G.shots=[];G.boss=null;G.msgs=[];G.weather='aurora';G.speed=0;G.fire=G.frozen=G.derail=0;keys={};mouse.down=false;G.winScore=G.score+Math.round((nightLen-G.t)*10+G.hp*5);SFX.level();screen('');menu.className='finale';btn('Skip ▶▶',endFinale,'alt')}
+function endFinale(){if(mode==='finale')finish(true,'The final lock shatters. SANTA IS FREE! He takes to the sky as Christmas is saved.')}
+function finaleStep(dt){const before=G.finale;G.finale+=dt;
+ if(Math.random()<dt*5){const a=rnd(0,6.28),r=rnd(10,45);burst(G.x+Math.sin(a)*r,rnd(20,38),G.z+Math.cos(a)*r,pick(LC),26,15);tone(rnd(500,1200),.25,'triangle',.05,-300)}
+ for(const p of G.bits){p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=14*dt;p.l-=dt}G.bits=G.bits.filter(p=>p.l>0);
+ music(dt,'travel');if(before<12&&G.finale>=12)endFinale()}
+function finish(win,why){G.over=true;mode='end';
+ const total=win?(G.winScore||G.score):G.score;const record=G.free?false:onFinish(win,total);
+ let chapterReward=0,chapterDone=null;
+ if(win&&G.campaign){const ci=G.campaign.index;if(!P.campaign.completed.includes(ci)){P.campaign.completed.push(ci);P.campaign.completed.sort((a,b)=>a-b);chapterReward=125+ci*75;P.coins+=chapterReward;P.earned+=chapterReward;saveProfile();}chapterDone=ADVENTURE[ci];}
+ screen(`<h2>${win?'🎅 CHRISTMAS IS SAVED!':'🌅 The night is over'}</h2><p>${why}</p><p>Presents <b>${G.done}</b> · Legendary <b>${G.legend}</b> · Bosses <b>${G.bossIdx}/5</b><br>Secrets <b>${G.clue.length}/6</b> · Spirit level <b>${G.level}</b><br>${G.D.n} · Score <b>${total}</b> ${record?'⭐ On the leaderboard!':''}<br>❄️ Snowflakes earned tonight: <b>${G.coins}</b></p>`);
+ if(chapterDone&&win){const note=document.createElement('p');note.innerHTML=`📖 <b>${chapterDone.title} completed!</b> ${chapterReward?'Chapter reward: +'+chapterReward+' ❄️':'You have already earned this chapter reward.'}`;menu.appendChild(note);
+  const defs=CHAPTER_MISSIONS[G.campaign.index],claimed=G.campaign.claimed||[],report=document.createElement('p');report.innerHTML=`<b>Chapter missions: ${claimed.length}/${defs.items.length}</b><br>${defs.items.map(q=>(claimed.includes(q.id)?'✅ ':'⬜ ')+q.label).join('<br>')}`;menu.appendChild(report)}
+ if(win&&chapterDone&&G.campaign.index<ADVENTURE.length-1)btn('➡️ Next adventure chapter',()=>launchAdventure(G.campaign.index+1));btn('Play again',()=>{newGame();resume()});btn('⭐ Leaderboards',()=>boards('score'),'alt');
+ if(win)btn('🌞 Free roam (full day and night cycle)',()=>{G.free=true;G.over=false;G.finale=0;G.day=40;G.foes=[];G.hp=G.max;resume()},'alt');
+ btn('Title screen',title,'alt')}
+/* ---------- V2 menus ---------- */
+function title(){mode='title';G=null;showMap=false;
+ if(MAP.id.startsWith('daily'))buildWorld(0);
+ const ev=dailyEvent();
+ screen(`<h1>SANTA EXPRESS<small>SAVE CHRISTMAS · ADVENTURE EDITION</small></h1><p>❄️ <b>${P.coins}</b> snowflakes · ${TRAINS[P.train].n}<br>${MAPS[mapIndex].n} · ${LEVELS[level].n} (${LEVELS[level].time/60} min night)<br>🧭 Adventure: ${(P.campaign.completed||[]).length}/4 chapters</p>`,'title');
+ const box=document.createElement('div');box.className='grid';menu.appendChild(box);
+ const add=(label,fn,cls='alt')=>{btn(label,fn,cls);box.appendChild(menu.lastChild)};
+ if(P.run)add(`▶ CONTINUE NIGHT (${P.run.done}/${NEED} 🎁)`,()=>{screen('<h2>Restoring your journey…</h2>');setTimeout(()=>{if(loadRun())resume()},40)},'big');
+ add('🎄 START NEW NIGHT',()=>confirmNew(()=>{newGame();resume();SFX.whistle()}),'big');add('🧭 STORY ADVENTURE',adventure,'big');
+ add(`📅 Today: ${ev.n}${P.dailyDone===ev.key?' ✅':''}`,()=>eventScreen(),'big alt');
+ add(`🗺️ ${MAPS[mapIndex].n}`,()=>{screen('<h2>Building the railway…</h2>');setTimeout(()=>{buildWorld((mapIndex+1)%MAPS.length);title()},40)});
+ add(`⚙️ ${LEVELS[level].n}`,()=>{const k=Object.keys(LEVELS);level=k[(k.indexOf(level)+1)%3];title()});
+ add('🚉 Garage',()=>garage('train'));add('📜 Quests',quests);add('🏆 Achievements',achievements);add('⭐ Leaderboards',()=>boards('score'));add('💾 Save & stats',saveScreen);add('🔊 Sound',soundScreen);add('👥 Crew',crew);add('❓ How to play',()=>help(title))}
+function confirmNew(go){if(!P.run)return go();screen(`<h2>Start a new night?</h2><p>Your saved night (${P.run.done}/${NEED} presents) will be replaced.</p>`);btn('Yes, start new',()=>{P.run=null;saveProfile();go()});btn('Keep my save',title,'alt')}
+function eventScreen(){const ev=dailyEvent();screen(`<h2>${ev.n}</h2><p>${ev.d}</p><p>${ev.key} · Win it for 60 bonus snowflakes. A new event is chosen each day from your device's date.</p>`);
+ btn("▶ Play today's event",()=>confirmNew(()=>{screen('<h2>Preparing the event…</h2>');setTimeout(()=>{if(ev.type==='map')buildWorld(ev.base,dailyMap(ev));newGame(ev);resume();say(ev.n,6);SFX.whistle()},40)}));btn('Back',title,'alt')}
+function row(){const d=document.createElement('div');d.className='row';menu.appendChild(d);return(label,fn,cls='alt')=>{btn(label,fn,cls);d.appendChild(menu.lastChild)}}
+function garage(tab){screen(`<h2>🚉 Garage</h2><p>❄️ <b>${P.coins}</b> snowflakes. Earn them by delivering, beating bosses and finishing quests. Changes apply to your next new night.</p>`);
+ const tabs=row();tabs('Trains',()=>garage('train'),tab==='train'?'':'alt');for(const k in KINDS)tabs(KINDS[k],()=>garage(k),tab===k?'':'alt');
+ const list=tab==='train'?TRAINS:ITEMS[tab];
+ for(const id in list){const it=list[id],owned=tab==='train'?P.trains.includes(id):P.own[tab].includes(id),on=tab==='train'?P.train===id:P.equip[tab]===id;
+  const state=on?'✅ In use':owned?'Tap to use':it.cost===null?`🔒 ${it.how}`:`Buy for ${it.cost} ❄️`;
+  btn(`${it.n}<span>${it.d?it.d+' · ':''}${state}</span>`,()=>{buyOrEquip(tab,id);garage(tab)},'wide'+(!owned&&(it.cost===null||P.coins<it.cost)?' off':''))}
+ btn('Back',title)}
+function quests(){let h='<h2>📜 Quests</h2><table>';for(const q of QUESTS){const v=Math.min(q.goal,Math.floor(stat(q.stat)*10)/10),done=P.quests.includes(q.id);h+=`<tr><th>${done?'✅':'⬜'} ${q.n}</th><td>${q.d}<br><progress max="${q.goal}" value="${v}"></progress> ${v}/${q.goal} · ${q.coins} ❄️${q.item?' + '+ITEMS[q.item[0]][q.item[1]].n:''}</td></tr>`}screen(h+'</table><p>Rewards are given automatically.</p>');btn('Back',title)}
+function achievements(){let h=`<h2>🏆 Achievements ${P.ach.length}/${ACHIEVEMENTS.length}</h2><table>`;for(const a of ACHIEVEMENTS)h+=`<tr><th>${P.ach.includes(a.id)?'🏅':'🔒'} ${a.n}</th><td>${a.d}</td></tr>`;screen(h+'</table>');btn('Back',title)}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function boards(tab){const names={score:'High scores',time:`Fastest ${NEED} presents`,boss:'Boss-killer times'};
+ let h=`<h2>⭐ ${names[tab]}</h2><p>Top 10 on this device. Pass it round and change the captain name to compete.</p><table>`;
+ const a=P.boards[tab];if(!a.length)h+='<tr><td>No entries yet.</td></tr>';
+ a.forEach((e,i)=>h+=`<tr><th>${i+1}. ${esc(e.name)}</th><td><b>${tab==='score'?+e.v||0:clock(+e.v||0)}</b> · ${esc(tab==='boss'?e.boss:e.map)} · ${esc(e.mode)} · ${esc(e.date)}</td></tr>`);
+ screen(h+'</table>');const t=row();for(const k in names)t(names[k],()=>boards(k),k===tab?'':'alt');
+ btn(`✏️ Captain name: ${esc(P.name)}`,()=>nameScreen(()=>boards(tab)),'alt');btn('Back',title)}
+function nameScreen(back){screen('<h2>Captain name</h2><input id="nm" maxlength="14">');const i=document.getElementById('nm');i.value=P.name;i.focus();btn('Save name',()=>{P.name=i.value.trim()||'Captain';saveProfile();back()})}
+function soundScreen(){screen('<h2>🔊 Sound</h2><p>M mutes everything while playing. H is deliver, so the whistle is on T.</p>');
+ btn(`Music: ${P.vol.music?'ON':'OFF'}`,()=>{P.vol.music=!P.vol.music;saveProfile();soundScreen()},'alt');btn(`Train, world and effect sounds: ${P.vol.sfx?'ON':'OFF'}`,()=>{P.vol.sfx=!P.vol.sfx;saveProfile();soundScreen()},'alt');btn('Back',title)}
+const saveCode=()=>btoa(unescape(encodeURIComponent(JSON.stringify(P))));
+function loadCode(c){try{const o=JSON.parse(decodeURIComponent(escape(atob(c.trim()))));
+ if(!o||o.v!==2||typeof o.coins!=='number'||!o.stats||!Array.isArray(o.trains))return false;const m=mergeProfile(o);if(!TRAINS[m.train])return false;
+ for(const k in ITEMS)if(!ITEMS[k][m.equip[k]])return false;P=m;saveProfile();return true}catch(e){return false}}
+function saveScreen(){const s=P.stats;screen(`<h2>💾 Save & statistics</h2><p>${saveWorks?'Progress saves automatically in this browser. A night in progress is saved every 10 seconds and when you pause.':'⚠️ This browser is blocking saves. Use the backup code below to keep your progress.'}</p>
+ <table><tr><th>Nights / wins</th><td>${s.nights} / ${s.wins}</td></tr><tr><th>Presents / legendary</th><td>${s.presents} / ${s.legend}</td></tr><tr><th>Bosses / monsters</th><td>${s.bosses} / ${s.monsters}</td></tr><tr><th>Distance</th><td>${(s.metres/1000).toFixed(1)} km</td></tr><tr><th>Tunnels / derailments</th><td>${s.tunnels} / ${s.derails}</td></tr><tr><th>Time driving</th><td>${clock(s.seconds)}</td></tr><tr><th>Snowflakes earned</th><td>${P.earned}</td></tr>
+ <tr><th>Upgrades fitted (all nights)</th><td>${Object.entries(P.upgradeLog).map(([k,v])=>`${UPGRADES[k]?UPGRADES[k][0]:''} ×${+v||0}`).join(', ')||'none yet'}</td></tr></table>
+ <p>Backup code: copy it somewhere safe, or paste one here to restore.</p><textarea id="code" rows="2"></textarea>`);
+ const box=document.getElementById('code');box.value=saveCode();box.onfocus=()=>box.select();
+ const t=row();t('Restore from code',()=>{if(loadCode(box.value)){saveScreen();toast('Save restored')}else{box.value='That code is not a valid save.'}});
+ t('Erase all progress',()=>{screen('<h2>Erase everything?</h2><p>This removes coins, unlocks, statistics and leaderboards.</p>');btn('Yes, erase',()=>{P=freshProfile();saveProfile();title()});btn('Cancel',saveScreen,'alt')});btn('Back',title)}
+/* ---------- drawing ---------- */
+const flakes=Array.from({length:1800},()=>[rnd(-60,60),rnd(0,45),rnd(-60,60),rnd(.12,.3)]);
+const mixc=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+function sky(){ /* returns lighting for the current time and weather */
+ const night={sky:MAP.sky,amb:[.36,.42,.62],sun:[.34,.4,.58]};
+ const dawn={sky:[.86,.55,.45],amb:[.55,.48,.52],sun:[.85,.55,.35]};
+ const noon={sky:[.55,.76,.95],amb:[.62,.66,.72],sun:[.5,.47,.4]};
+ let c=night;const blend=(a,b,k)=>({sky:mixc(a.sky,b.sky,k),amb:mixc(a.amb,b.amb,k),sun:mixc(a.sun,b.sun,k)});
+ if(G&&!G.free)c=blend(night,dawn,clamp((G.t/nightLen-.72)/.28,0,1));
+ if(G&&G.free){const p=(G.day%160)/160,seq=[dawn,noon,noon,dawn,night,night,dawn],i=p*6|0;c=blend(seq[i],seq[i+1],p*6-i)}
+ const w=G?G.weather:'blizzard';
+ if(w==='blizzard')c=blend(c,{sky:[.3,.36,.48],amb:c.amb,sun:[.25,.28,.36]},.6);
+ if(w==='aurora')c={sky:mixc(c.sky,[.03,.2,.2],.6),amb:mixc(c.amb,[.35,.65,.55],.5),sun:c.sun};
+ if(inCave)c={sky:[.025,.02,.04],amb:[.62,.56,.66],sun:[.3,.26,.3]};
+ return c}
+let inCave=false;
+function onTrail(d){ /* position, height and slope d units behind the engine, always on the rails */
+ let i=G.route.length-1,u=G.u-d;while(u<0&&i>0){i--;u+=G.route[i].e.len}
+ if(u>G.route[i].e.len&&i===G.route.length-1){const o=exits(G.route[i]),p=o[selected(o)];return legPos(p,u-G.route[i].e.len)}
+ return legPos(G.route[i],u)}
+const TRAIN=['gifts','coach','gifts','tank','coach','treecar','gifts','coach','gifts','caboose'];
+const WCOL=[0x1f7a4a,0xb02a37,0x2f5fb0,0x7a3fa0,0x1c7c86,0xa85a1c];
+function carModel(P,type,i,up,spin){
+ const L=look(),col=type==='gold'?0xffc62e:L.id==='golden'&&i%2?0xd99a1c:L.id==='bullet'&&i%2===0?L.c:i%3===0?L.c:i%3===1?L.c2:WCOL[i%6];
+ if(type==='gifts'||type==='gold')return wagon(P,col,i,up,spin);
+ part(P,'box',0x232936,0,1.9,0,3.8,.6,7.4);part(P,'box',0x151a22,0,1.7,4.3,.5,.4,1.6);wheels(P,[-2.3,2.3],spin);
+ if(type==='coach'||type==='caboose'){stripes(P,2.06,3.7,-3.4,3.4,1);part(P,'box',col,0,4,0,4,3.6,7);part(P,'roof',0xf2f8ff,0,6.5,0,4.6,1.4,7.4);
+  for(const s of [-2.03,2.03]){for(const z of [-2.2,0,2.2])part(P,'box',0xffdf8a,s,4.5,z,.08,1.5,1.4,1);part(P,'box',0xffd23a,s,2.9,0,.1,.3,7,.35)}
+  if(type==='caboose'){part(P,'box',0xb02a37,0,7.4,-.5,2.6,1.4,2.6);part(P,'box',0xf2f8ff,0,8.2,-.5,3,.3,3);part(P,'ball',0xff3030,0,4.6,-3.7,1.1,1.1,.6,2);elf(P,0,2.2,-4.1,0x2f9e52,true)}}
+ if(type==='tank'){part(P,'cyl',0x8a4a22,0,3.9,0,3.6,6.6,3.6,0,0,1.5708);for(const z of [-2.2,0,2.2])part(P,'cyl',0xffd23a,0,3.9,z,3.75,.35,3.75,.35,0,1.5708);part(P,'cyl',0xffffff,0,6,0,1.6,.8,1.6,.3);part(P,'ball',0xfff4e0,0,6.5,0,1.8,1,1.8,.5)}
+ if(type==='treecar'){part(P,'box',col,0,2.5,0,4,.8,7);part(P,'box',0x5a3a22,0,3.5,0,.8,1.4,.8);for(let k=0;k<3;k++)part(P,'cone',0x17603f,0,4.8+k*1.35,0,5-k*1.3,2.4,5-k*1.3,.15);for(let k=0;k<12;k++){const a=k*2.4+T,rad=2.4*(1-k/14);part(P,'box',LC[k%5],Math.cos(a)*rad,4.1+k*.34,Math.sin(a)*rad,.38,.38,.38,1)}part(P,'ball',0xffe066,0,8.9,0,.9,.9,.9,1)}
+ lightsRow(P,2.15,2.45,-3.4,3.4,6);
+ if(up.armor)for(const s of [-1,1])part(P,'box',0x9fdcff,s*2.2,2.3,0,.3,.9,7);
+}
+function wheels(P,zs,spin){for(const z of zs)for(const s of [-2,2]){part(P,'cyl',0x181c26,s,1.1,z,2,.6,2,0,0,0,1.5708);part(P,'box',0xffd23a,s*1.17,1.1,z,.1,1.5,.25,.5,0,spin)}}
+function lightsRow(P,x,y,z1,z2,n){for(let i=0;i<=n;i++)for(const s of [-1,1]){const on=((i+(T*4|0))%3)!==0;part(P,'box',LC[i%5],s*x,y,z1+(z2-z1)*i/n,.34,.34,.34,on?1:.3)}}
+function look(){const id=G?G.train:P.train,pt=ITEMS.paint[P.equip.paint];let c=pt.c,c2=pt.c2;
+ if(id==='golden'&&P.equip.paint==='classic'){c=0xe8b023;c2=0xa8741a}if(id==='bullet'&&P.equip.paint==='classic'){c=0xeef4ff;c2=0x2468d8}if(id==='sleigh'&&P.equip.paint==='classic'){c=0xc4202c;c2=0x1d6b43}
+ return{id,c,c2,skin:ITEMS.skin[P.equip.skin]}}
+function stripes(P,x,y,z1,z2,h){const k=look().skin;if(!k.s)return;const n=7;for(let i=0;i<n;i++)for(const s of [-x,x])part(P,'box',k.s[i%2],s,y+(P&&k.glow?Math.sin(T*3+i)*.12:0),z1+(z2-z1)*(i+.5)/n,.12,h,(z2-z1)/n*.55,k.glow?1:.25,0,.35)}
+function decorate(P){const d=get('deco');
+ if(d==='antlers')for(const s of [-1,1]){part(P,'box',0xc9a874,s*1.7,6.6,4.6,.35,3,.35,.2,0,0,-s*.6);for(const k of [0,1])part(P,'box',0xc9a874,s*(2.2+k*.7),6.9+k*.9,4.6,.25,1.5,.25,.2,0,0,s*.5)}
+ if(d==='star'){const y=11.4+Math.sin(T*3)*.3;part(P,'box',0xffe066,0,y,-1.9,2,.55,.4,1,0,0,T);part(P,'box',0xffe066,0,y,-1.9,.55,2,.4,1,0,0,T);part(P,'box',0xfff6b0,0,y,-1.9,1.4,.4,.45,1,0,0,T+.785);part(P,'box',0xfff6b0,0,y,-1.9,.4,1.4,.45,1,0,0,T+.785)}
+ if(d==='bow'){for(const s of [-1,1])part(P,'cone',0xe0202e,s*1.5,6.2,5.2,2.2,3,1,.35,0,0,s*1.5708);part(P,'ball',0xff4050,0,6.2,5.3,1.3,1.3,1,.4)}
+ if(d==='snowman'){part(P,'ball',0xf5faff,0,6.3,1.4,2,1.8,2,.2);part(P,'ball',0xf5faff,0,7.7,1.4,1.3,1.3,1.3,.2);part(P,'cone',0xff8820,0,7.7,2.3,.35,1,.35,.4,0,1.5708);part(P,'cyl',0x151515,0,8.7,1.4,1,.9,1)}
+ if(d==='horns')for(const s of [-1,1])part(P,'cone',0xe8d8a8,s*2,7,4.4,1.1,4,1.1,.3,0,0,-s*.75)
+ if(d==='halo')for(let i=0;i<16;i++){const a=i/16*6.283+T;part(P,'box',0xcdf6ff,Math.sin(a)*2.6,12+Math.sin(T*4+i)*.2,-2+Math.cos(a)*2.6,.5,.5,.5,1,a)}}
+const get=k=>P.equip[k];
+function trainEffects(){const fx=get('fx');if(fx==='none'||!G&&mode!=='title')return;const moving=!G||Math.abs(G.speed)>1;if(!moving&&fx!=='aurora')return;
+ for(let i=0;i<26;i++){const k=(T*.9+i/26)%1,p=G?onTrail(i*3.9+k*3):{x:0,y:0,z:-i*3.9-k*3,h:0},sway=Math.sin(i*2.1+T*2)*3.4,x=p.x+Math.cos(p.h)*sway,z=p.z-Math.sin(p.h)*sway,y=p.y+3+k*7;
+  if(fx==='sparkle')part(IDENT,'box',i%2?0xffe066:0xffffff,x,y,z,.55*(1-k)+.12,.55*(1-k)+.12,.2,1,T*5+i,T*3);
+  if(fx==='rainbow')part(IDENT,'ball',LC[i%5],x,y+2,z,1.4+k*2,1.4+k*2,1.4+k*2,1,0,0,0,.4*(1-k));
+  if(fx==='hearts')part(IDENT,'box',LC[i%5],x,p.y+11-k*8,z,.9,.9,.9,.7,T*3+i,T*2);
+  if(fx==='dragon')part(IDENT,'cone',i%2?0x9fe8ff:0xe8fbff,x,p.y+2+k*3,z,.8,2.6*(1-k)+.3,.8,1,T+i,k*2);
+  if(fx==='aurora')part(IDENT,'box',i%3?0x3dffb0:0x9a6bff,p.x,p.y+12+Math.sin(T*3-i*.5)*1.4,p.z,.25,2.2,4.4,1,p.h,0,0,.38)}}
+function engineCar(P,up,spin){
+ const L=look(),armor=up.armor?0x9fdcff:L.c;
+ if(L.id==='bullet'){part(P,'box',0x232936,0,1.9,0,3.8,.7,11);part(P,'box',armor,0,4,-1,4,3.8,8.4,.1);part(P,'ball',armor,0,3.7,3.4,4,3.6,7.6,.1);part(P,'ball',0x1b2c4a,0,4.9,4.3,2.7,1.7,3.8,.5);
+  part(P,'box',L.c2,0,6.1,-1.6,3,.5,7);for(const s of [-2.03,2.03]){part(P,'box',L.c2,s,3.1,-.6,.1,.55,9,.6);for(let z=-4.2;z<2;z+=2)part(P,'box',0xffe9a0,s,4.8,z,.1,1.1,1.5,1)}part(P,'ball',0xfff3b0,0,2.9,6.9,1.2,.7,.5,1)}
+ else if(L.id==='sleigh'){part(P,'box',armor,0,3.2,-1,4.4,2.6,9,.2);part(P,'box',armor,0,5.4,-4.4,4.4,3.4,2,.2,0,-.25);part(P,'ball',armor,0,3.8,3.8,4.2,4,4,.2);
+  for(const s of [-2.5,2.5]){part(P,'box',0xffd23a,s,.9,0,.35,.4,13,.7);part(P,'box',0xffd23a,s,2,6.8,.35,.4,3,.7,0,-.9);for(const z of [-3.5,.5,4])part(P,'box',0xffd23a,s,1.8,z,.3,2,.3,.5)}
+  part(P,'box',0xffd23a,0,4.6,-1,4.55,.35,9.1,.6);part(P,'ball',0xfff3b0,0,4.6,5.8,1.5,1.5,.8,1);for(let i=0;i<5;i++)part(P,'box',LC[i],(i-2)*.75,5.2+(i%2)*.5,-3.2,1.2,1.4+(i%3)*.4,1.2,.4,i)}
+ else{part(P,'box',0x232936,0,1.9,0,3.8,.7,11);
+ part(P,'cyl',armor,0,3.7,1.8,3.4,6.6,3.4,L.id==='golden'?.3:0,0,1.5708);
+ for(const z of [-.2,2,4.2])part(P,'cyl',L.id==='golden'?0xfff2a8:0xffd23a,0,3.7,z,3.55,.28,3.55,.3,0,1.5708);
+ part(P,'ball',0xfff3b0,0,3.9,5.3,1.4,1.4,.7,1);
+ part(P,'box',L.c2,0,4.6,-3.2,4.2,4.8,3.8);part(P,'box',0xf2f8ff,0,7.2,-3.2,4.9,.5,4.5);
+ for(const s of [-1,1])part(P,'box',0xffe08a,s*2.12,5.3,-3.2,.1,1.8,2.2,1);
+ part(P,'cyl',0x15181f,0,6.4,3.4,1.2,2.4,1.2);part(P,'cyl',0xffd23a,0,7.7,3.4,1.8,.45,1.8,.4);
+ part(P,'cone',0xffd23a,0,1.5,6.4,4.2,2.2,2.4,.2,0,1.5708);
+ part(P,'ball',0x1f7a3a,0,3.6,5.55,2.2,2.2,.3);part(P,'ball',0xff3040,0,2.8,5.8,.7,.7,.4,1);
+ if(L.id==='golden'){part(P,'cone',0xfff2a8,0,8.4,-3.2,2.4,1.8,2.4,.8);for(const s of [-1.6,0,1.6])part(P,'ball',0xff3355,s,7.8,-1.3,.6,.6,.6,1)}}
+ stripes(P,L.id==='steam'||L.id==='golden'?1.75:2.1,3.7,-1,4.2,2);decorate(P);if(L.id==='sleigh'&&!up.turbo)reindeer(P);
+ part(P,'box',0x232936,0,1.9,0,3.8,.7,11);
+ part(P,'cyl',armor,0,3.7,1.8,3.4,6.6,3.4,0,0,1.5708);
+ for(const z of [-.2,2,4.2])part(P,'cyl',0xffd23a,0,3.7,z,3.55,.28,3.55,.3,0,1.5708);
+ part(P,'ball',0xfff3b0,0,3.9,5.3,1.4,1.4,.7,1);
+ part(P,'box',0xb0202e,0,4.6,-3.2,4.2,4.8,3.8);part(P,'box',0xf2f8ff,0,7.2,-3.2,4.9,.5,4.5);
+ for(const s of [-1,1])part(P,'box',0xffe08a,s*2.12,5.3,-3.2,.1,1.8,2.2,1);
+ part(P,'cyl',0x15181f,0,6.4,3.4,1.2,2.4,1.2);part(P,'cyl',0xffd23a,0,7.7,3.4,1.8,.45,1.8,.4);
+ part(P,'cone',0xffd23a,0,1.5,6.4,4.2,2.2,2.4,.2,0,1.5708);
+ part(P,'ball',0x1f7a3a,0,3.6,5.55,2.2,2.2,.3);part(P,'ball',0xff3040,0,2.8,5.8,.7,.7,.4,1);
+ if(L.id!=='sleigh')wheels(P,[-3.6,-.6,2.4],spin);lightsRow(P,2.15,2.5,-5,4.8,14);
+ if(up.plow){for(const s of [-1,1])part(P,'box',0xffa51f,s*1.7,1.5,7.2,4,2.4,.5,.35,s*.6)}
+ if(up.rocket)for(const s of [-1,1]){part(P,'cyl',0xaab4c4,s*2.7,3.2,-1,1.3,5,1.3,0,0,1.5708);part(P,'cone',0xff4433,s*2.7,3.2,2,1.3,1.4,1.3,0,0,1.5708);
+   if(G&&G.speed>3)part(P,'cone',G.boosting?0x66ccff:0xff8a1f,s*2.7,3.2,-4.6-(G.boosting?1:0),1,rnd(2,G.boosting?6:3.5),1,1,0,-1.5708)}
+ if(up.reactor){part(P,'ball',0xd05cff,0,5.9,.4,1.8+Math.sin(T*6)*.2,1.8,1.8,1);part(P,'cyl',0xffd23a,0,5.2,.4,2,.5,2)}
+}
+function wagon(P,col,i,up,spin){
+ stripes(P,2.05,3.3,-3.4,3.4,1.5);
+ part(P,'box',0x232936,0,1.9,0,3.8,.6,7.4);part(P,'box',col,0,3.4,0,4,2.4,7,col===0xffc62e?.35:0);
+ part(P,'box',0xf2f8ff,0,4.65,0,4.3,.25,7.3);part(P,'box',0x151a22,0,1.7,4.3,.5,.4,1.6);
+ const n=i===0&&G?Math.min(8,Math.ceil(G.rack/2)):7;
+ for(let j=0;j<n;j++){const x=(j%2?1:-1)*.9,z=-2.4+(j>>1)*1.55,s=1.1+((j*7+i)%3)*.25;part(P,'box',LC[(j+i*2)%5],x,4.75+s/2,z,s,s,s,.15,j);part(P,'box',0xfff2c0,x,4.78+s/2,z,s+.06,s+.06,.22,.5,j)}
+ wheels(P,[-2.3,2.3],spin);lightsRow(P,2.15,3.9,-3.4,3.4,9);
+ if(up.armor)for(const s of [-1,1])part(P,'box',0x9fdcff,s*2.15,2.6,0,.3,1.2,7);
+ if(up.fortress){for(const z of [-3.2,3.2]){part(P,'box',0x8d97aa,0,5.4,z,4.2,1.4,.6);for(const x of [-1.6,0,1.6])part(P,'box',0x8d97aa,x,6.4,z,.8,.7,.6)}}
+}
+function cannon(P,aim){part(P,'cyl',0xffd23a,0,7.8,-3.2,1.6,.8,1.6);const Q=mul(P,trs(0,8.4,-3.2,1,1,1,aim));part(Q,'cyl',0x3a4256,0,0,1.3,.9,2.8,.9,0,0,1.5708);part(Q,'ball',0xc4333c,0,0,0,1.5,1.5,1.5)}
+function elf(P,x,y,z,coat,wave){part(P,'box',coat,x,y+.75,z,.9,1.2,.7,.15);part(P,'ball',0xffd9b8,x,y+1.75,z,.8,.8,.8,.2);part(P,'cone',coat,x,y+2.5,z,.85,1,.85,.2);part(P,'ball',0xffffff,x,y+3.05,z,.3,.3,.3,.5);
+ for(const s of [-1,1])part(P,'box',coat,x+s*.62,y+1+(wave&&s>0?.5:0),z,.25,.9,.25,.15,0,0,wave&&s>0?-2.2+Math.sin(T*9)*.5:s*.3)}
+function crewOn(E){const busy=G&&(G.fire>0||G.derail>0||G.frozen>0||keys.KeyR||keys.KeyF);
+ elf(E,1.3,7.4,-4.3,0x2f9e52,G&&G.finale>0);elf(E,-1.5,4.9,busy?2+Math.sin(T*4)*1.5:-.5,0x2f6fd8,busy);elf(E,0,7.4,-1.9,0xd8303a,false)}
+function santa(P){part(P,'box',0xb51f2c,0,0,0,3.4,1.8,5.4,.25);for(const s of [-1.8,1.8])part(P,'box',0xffd23a,s,-1.4,.3,.25,.3,7,1);
+ part(P,'box',0xd8202c,0,1.9,-.4,1.8,2.2,1.5,.35);part(P,'ball',0xffd9b8,0,3.5,-.2,1.3,1.3,1.3,.35);part(P,'ball',0xffffff,0,3,.35,1.3,1.2,.8,.5);part(P,'cone',0xd8202c,0,4.5,-.3,1.3,1.4,1.3,.35);part(P,'ball',0xffffff,0,5.3,-.3,.5,.5,.5,.8);
+ part(P,'box',0xd8202c,1.4,2.8,-.4,.4,1.8,.4,.35,0,0,-.5+Math.sin(T*7)*.4);part(P,'ball',0x7a4a2a,0,1.8,-2.3,2.8,2.4,2.2,.2)}
+function drawSanta(){const t=G.finale,k=Math.min(1,t/6),a=G.h+t*.55,r=34-k*14;
+ const x=G.x+Math.sin(a)*r,z=G.z+Math.cos(a)*r,y=40-k*24+Math.sin(t*2)*1.5,P=trs(x,y,z,1.25,1.25,1.25,a+1.5708);santa(P);reindeer(mul(P,trs(0,-2,0)));
+ for(let i=1;i<40;i++){const b=a-i*.05;part(IDENT,'box',i%2?0xffe066:0xffffff,G.x+Math.sin(b)*r+rnd(-.5,.5),y-i*.04+rnd(-.5,.5),G.z+Math.cos(b)*r,.8-i*.017,.8-i*.017,.8-i*.017,1,i,T*3)}}
+function reindeer(P){for(let i=0;i<4;i++){const x=i%2?1.8:-1.8,z=11+(i>>1)*5,y=2+Math.abs(Math.sin(T*9+i))*.7;part(P,'box',0x8a5a30,x,y+1,z,1.2,1.4,2.8);part(P,'box',0x8a5a30,x,y+2.2,z+1.6,.9,1,1.3);part(P,'ball',i?0x222222:0xff2222,x,y+2.2,z+2.4,.5,.5,.5,i?0:1);
+  for(const s of [-.5,.5]){part(P,'box',0xe0cc9a,x+s,y+3.4,z+1.4,.15,1.5,.15,.2,0,0,-s*.7);for(const lz of [-1,1])part(P,'box',0x5e3b1e,x+s*.8,y-.1,z+lz,.28,1.5,.28,0,0,Math.sin(T*12+i+lz)*.6)}part(P,'box',0xffd23a,x*.6,y+1,z-3.5,.1,.1,4.4,1)}}
+function drawTrain(){
+ const spin=T*(G.speed/1.1),y=G.derail>0?.1:.45,tilt=G.derail>0?.2:0;
+ const E=trs(G.x,y+G.y,G.z,1,1,1,G.h,onTrail(0).pitch,tilt);engineCar(E,G.up,spin);crewOn(E);cannon(E,human.Guard?G.aim:Math.atan2(Math.sin(mouseAim()),Math.cos(mouseAim())));
+ if(G.up.turbo)reindeer(E);
+ const cars=TRAIN.slice();if(G.up.gold)cars.splice(1,0,'gold');
+ cars.forEach((type,i)=>{const p=onTrail(10.4+i*8.4);if(G.camNear&&camPos&&mode!=='finale'&&Math.hypot(p.x-camPos[0],p.z-camPos[2])<10.5)return;const P=trs(p.x,y+p.y,p.z,1,1,1,p.h,p.pitch,G.derail>0?(i%2?-.3:.25):0);carModel(P,type,i,G.up,spin);if(G.up.fortress&&i%3===0)cannon(mul(P,trs(0,-1,3.2)),Math.sin(T+i)*1.5)});
+ if(G.fire>0)for(let i=0;i<7;i++)part(E,'cone',i%2?0xff7a1f:0xffd23a,rnd(-1.4,1.4),6+rnd(0,1),rnd(-1,3),1,rnd(1,3),1,1);
+ if(G.frozen>0)for(const z of [-3.6,-.6,2.4])for(const s of [-2.3,2.3])part(E,'cone',0xaee8ff,s,1.2,z,1.4,2.4,1.4,.5,0,0,0,.8);
+ trainEffects();
+ if(G.train==='steam'||G.train==='golden')for(let i=0;i<9;i++){const k=(T*1.4+i/9)%1,p=onTrail(-3.4+k*(4+G.speed*.8));part(IDENT,'ball',0xeef2ff,p.x,p.y+(G.under?8.5+k*2.5:8.5+k*8),p.z,1+k*3.5,1+k*3,1+k*3.5,.35,0,0,0,.45*(1-k))}
+}
+let lastAim=0;
+function mouseAim(){return -(mouse.x-640)/640*.9}
+function monster(f){const d=Math.atan2(G.x-f.x,G.z-f.z),P=trs(f.x,f.y,f.z,1,1,1,d);
+ if(f.k==='toy'){part(P,'box',0xff4455,0,0,0,2.6,2.6,2.2,.2);part(P,'box',0xffd23a,0,2,0,1.8,1.6,1.6,.2);for(const s of [-.4,.4])part(P,'box',0x111111,s,2.2,.85,.35,.35,.1);part(P,'box',0xcccccc,0,0,-1.8,2.4*Math.abs(Math.sin(T*9)),.8,.4);return}
+ part(P,'ball',0x5aa8e8,0,0,0,3.4,3.2,3.4,.15);for(const s of [-1,1]){part(P,'cone',0xcdefff,s*1.2,1.8,0,.9,2,.9,.3,0,0,-s*.5);part(P,'ball',0xffee22,s*.65,.35,1.6,.6,.6,.4,1);part(P,'cone',0x3a78b0,s*2.6,0,0,2.4,3,.4,0,0,0,s*(1.3+Math.sin(T*14)*.6))}
+ part(P,'box',0x081428,0,-.7,1.62,1.5,.4,.2)}
+function bossModel(b,P){ /* P = placement matrix */
+ const flash=b.hurtT>0?1:0,B=(sh,c,...a)=>{if(a[6]===undefined)a[6]=0;if(flash)a[6]=.55;part(P,sh,c,...a)};
+ const eyes=(y,z,s,c)=>{for(const q of [-s,s])part(P,'ball',c,q,y,z,1.2,.9,.6,1)};
+ if(b.k==='krampus'){B('ball',0x4a2030,0,0,0,9,10,7);B('ball',0x5c2a38,0,6.5,.6,6,5.6,5.6);eyes(7.2,3.2,1.4,0xffdd22);
+  for(const s of [-1,1]){B('cone',0xd9c7a0,s*3.2,10.4,0,1.8,6,1.8,0,0,0,-s*.6);B('box',0x3a1824,s*6,Math.sin(T*6+s)*1.5,1.5,2.2,7,2.2,0,0,-.5,s*.5);B('box',0x2a1019,s*2.4,-6,0,2.4,5,2.4)}
+  B('box',0x18040a,0,4.9,3.1,3.2,.8,.6);for(let i=-1;i<=1;i++)B('cone',0xffffff,i,4.5,3.35,.6,1,.6,.5,0,3.14);B('box',0xe0303a,0,3.6,3.3,.9,2.4+Math.sin(T*7)*.4,.3);B('box',0x7a5030,0,0,-4.5,6,7,3)}
+ if(b.k==='titan'){B('box',0x8fd4f5,0,0,0,10,11,6);B('box',0xbfeaff,0,8,0,5,4.5,4.5);eyes(8.4,2.4,1.1,0x2255ff);
+  for(const s of [-1,1]){B('box',0x6fbbe8,s*7.4,-1+Math.sin(T*3+s)*2,0,3.4,12,3.4);B('box',0xbfeaff,s*7.4,-8+Math.sin(T*3+s)*2,0,5,4,5);B('box',0x6fbbe8,s*3,-8.5,0,4,7,4);B('cone',0xe5f8ff,s*4.5,8,0,3,7,3,.4,0,0,-s*.4)}
+  for(let i=-1;i<=1;i++)B('cone',0xe5f8ff,i*1.6,12,0,1.4,4,1.4,.4)}
+ if(b.k==='toy'){B('box',0xd8303a,0,0,0,10,10,7);B('box',0xffd23a,0,8,0,7,6,6);eyes(8.8,3.1,1.6,0x22ffff);B('box',0x222222,0,6.4,3.05,4,.7,.2);
+  B('box',0x2f6fd8,0,1,3.7,5,5,.5);B('cyl',0xcccccc,0,1,-5,1.2,4,1.2,0,0,1.57);B('box',0xcccccc,0,1,-7.2,7*Math.abs(Math.sin(T*4))+.5,2,.6);
+  for(const s of [-1,1]){B('cyl',0x2fa860,s*6.8,1,1,2.4,8,2.4,0,0,Math.sin(T*3)*s*.6);B('ball',0xff8a1f,s*3,-7,0,5,5,5)}B('cone',0x2f6fd8,0,12.6,0,4,4,4)}
+ if(b.k==='dragon'){for(let i=0;i<9;i++){const k=1-i*.085;B('ball',i%2?0xd8f2ff:0x9fd8f5,Math.sin(T*3+i*.7)*2,Math.sin(T*4+i*.6)*1.3,-i*3.4,6*k,5*k,6*k)}
+  B('box',0xe8f8ff,0,1,4.5,4,3,5);eyes(2.4,6.6,1.5,0x2288ff);for(const s of [-1,1]){B('cone',0xbfe8ff,s*1.6,4,3,1,4,1,0,0,-.7);const f=Math.sin(T*5)*.55;B('box',0x7fc4ee,s*8,2+f*3,-5,12,.4,7,0,0,0,s*f);B('box',0xbfe8ff,s*14,2+f*8,-6,5,.3,4,0,0,0,s*f*1.4)}}
+ if(b.k==='nutcracker'){for(const s of [-1,1]){B('box',0x1b2c6a,s*2.2,-7,0,3,8,3);B('box',0x111111,s*2.2,-11,.6,3.4,1.6,4.4);B('box',0xc4202c,s*5.8,1+Math.sin(T*5+s)*1.2,0,2,8,2)}B('box',0xc4202c,0,0,0,9,8,6);B('box',0xffd23a,0,-3.6,0,9.4,1,6.4);for(let i=0;i<3;i++)B('ball',0xffd23a,0,2.4-i*2,3.2,1,1,.6);B('box',0xffd9b8,0,7,0,6,6,5.4);eyes(8,2.8,1.4,0x55ccff);B('box',0x222222,0,6,2.8,3.6,.8,.5);const jaw=Math.abs(Math.sin(T*6))*1.6;B('box',0xffffff,0,4.6-jaw,2.5,4.4,2.2,1.4);B('cyl',0x111111,0,13,0,6.4,5.4,6.4);B('box',0xffd23a,0,11,3,5,.8,.8);B('ball',0xff3040,0,16.3,0,2,2,2)}
+ if(b.k==='spirit'){part(P,'ball',0xeaffff,0,0,0,7+Math.sin(T*5)*.5,9,7,.8);eyes(2,3.6,1.5,0x1133ff);part(P,'ball',0x88ccff,0,0,0,13,15,13,.6,0,0,0,.25);
+  for(let i=0;i<22;i++){const a=T*(2+i%3*.5)+i,r=7+(i%5)*1.4;part(P,'box',i%2?0xffffff:0x9fe4ff,Math.sin(a)*r,-7+(i*.75)%15,Math.cos(a)*r,1.3,1.3,1.3,flash?1:.7,a,a)}
+  for(let i=-2;i<=2;i++)part(P,'cone',0xcdf6ff,i*1.7,6.5-Math.abs(i)*.5,0,1.2,4,1.2,.8)}
+}
+function beam(x,z,col,top){part(IDENT,'cyl',col,x,top+30,z,2.2,60,2.2,1,0,0,0,.28);part(IDENT,'cone',col,x,top+4+Math.sin(T*4)*1,z,3,3.4,3,1,T*2,3.1416);part(IDENT,'cyl',col,x,.3,z,15,.2,15,1,0,0,0,.18)}
+
+function drawSwitches(){ /* signal posts and lit arrows showing how the points are set */
+ for(const k in NODES){const n=NODES[k];if(dist(n[1],n[2],G.x,G.z)>220)continue;const x=n[1]+n[4]*6.5,z=n[2]-n[3]*6.5;
+  part(IDENT,'cyl',0x222833,x,2.6,z,.4,5.2,.4);part(IDENT,'box',0x111111,x,5.8,z,1.2,2.2,1.2);part(IDENT,'ball',0x33ff66,x,6.3,z,.9,.9,.9,1)}
+ const l=curLeg(),o=nextExits(),left=l.e.len-G.u;if(o.length<2||left>170)return;const p=o[selected(o)];
+ for(let u=6;u<48;u+=8){const q=legPos(p,u);part(IDENT,'cone',0xffd23a,q.x,q.y+2.2+Math.sin(T*6-u*.3)*.4,q.z,2.2,3.4,.7,1,q.h,1.5708)}}
+function titleScene(){inCave=false; /* the thumbnail: glowing train in a blizzard, Krampus on the roof */
+ const sw=Math.sin(T*.25)*5;
+ camera([21+sw,11,25],[-2,7,-2]);
+ begin([21+sw,11,25],[0,5,7],WEATHER.blizzard.fog*.8);
+ gl.uniformMatrix4fv(U.uVP,false,VP);
+ scenery(0,0);
+ const E=trs(0,.5+Math.sin(T*18)*.05,0);engineCar(E,{plow:true},T*18);crewOn(E);cannon(E,.4);
+ TRAIN.slice(0,7).forEach((type,i)=>carModel(trs(0,.5+Math.sin(T*18+i)*.06,-10.4-i*8.4),type,i,{},T*18));
